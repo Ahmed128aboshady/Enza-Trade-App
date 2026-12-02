@@ -1,13 +1,61 @@
 {
   "name": "enza-mobile",
-  "version": "1.0.0",
-  "description": "Enza Mobile Operations App for Android and Web",
-  "main": "app.js",
+  "version": "1.6.5",
+  "description": "Enza 3D Printing Operations App for Android and Windows Desktop",
+  "author": "Enza 3D Printing",
+  "main": "electron/main.js",
   "scripts": {
     "start": "npx serve .",
     "cap:sync": "npx cap sync android",
     "cap:open": "npx cap open android",
-    "cap:build": "npx cap build android"
+    "cap:build": "npx cap build android",
+    "desktop:prepare": "node electron/prepare-build.js",
+    "desktop:dev": "node electron/prepare-build.js && electron .",
+    "desktop:build": "node electron/prepare-build.js && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.enzatrade.operations",
+    "productName": "Enza 3D Printing",
+    "directories": {
+      "output": "dist-desktop",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "app.js",
+      "styles.css",
+      "supabase-config.js",
+      "supabase-client.js",
+      "assets/**/*",
+      "vendor/**/*",
+      "electron/**/*",
+      "build/icon.ico",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Enza-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Enza 3D Printing",
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Enza 3D Printing"
+    }
   },
   "dependencies": {
     "@capacitor/android": "^6.0.0",
@@ -20,6 +68,8 @@
     "@supabase/supabase-js": "^2.45.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.0.0"
+    "@capacitor/cli": "^6.0.0",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
   }
 }

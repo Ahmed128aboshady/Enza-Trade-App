@@ -12,3 +12,7 @@ previews/
 transcriptions.txt
 inspect-odoo.js
 link-odoo-ids.js
+electron/odoo-config.json
+dist-desktop/
+build/
+*.exe
