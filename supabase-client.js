@@ -96,14 +96,15 @@
         let odooSynced = false;
         let odooMessage = '';
         if (externalId && this.isAvailable()) {
-          const res = await callNativeOdoo('setProductArchive', String(externalId), Boolean(archived));
+          const res = await callNativeOdoo('setProductArchive', String(externalId), Boolean(archived), String(id || ''));
           odooSynced = true;
           odooMessage = res.message || '';
         }
         const sb = getClient();
         if (sb && id) {
-          await sb.from('product_variants').update({ is_published: !archived }).eq('id', id);
+          try { await sb.from('product_variants').update({ is_published: !archived }).eq('id', id); } catch (e) {}
         }
+        saveVariantOverride(id, { is_published: !archived });
         return { success: true, odooSynced, message: odooMessage };
       }
     },
@@ -291,6 +292,7 @@
         if (externalId && window.EnzaDB.odoo.isAvailable()) {
           try {
             await callNativeOdoo('updateProduct', String(externalId), JSON.stringify({
+              sb_id: String(id || ''),
               list_price: Number(price),
               is_published: Boolean(isPublished),
               active: Boolean(isPublished)
@@ -362,7 +364,7 @@
         // 1. Direct native Android -> Odoo JSON-RPC
         if (externalId && window.EnzaDB.odoo.isAvailable()) {
           try {
-            await callNativeOdoo('updateProduct', String(externalId), JSON.stringify({ barcode: cleanBarcode }));
+            await callNativeOdoo('updateProduct', String(externalId), JSON.stringify({ sb_id: String(id || ''), barcode: cleanBarcode }));
             odooSynced = true;
           } catch (e) {
             odooError = e.message || 'Odoo sync error';

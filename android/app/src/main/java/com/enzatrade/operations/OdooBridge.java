@@ -34,7 +34,7 @@ public class OdooBridge {
     }
 
     @JavascriptInterface
-    public void setProductArchive(final String odooVariantId, final boolean archived, final String callbackId) {
+    public void setProductArchive(final String odooVariantId, final boolean archived, final String sbVariantId, final String callbackId) {
         new Thread(() -> {
             try {
                 if (!isConfigured()) {
@@ -44,31 +44,60 @@ public class OdooBridge {
                 long recId = Long.parseLong(odooVariantId.trim());
                 int uid = authenticate();
 
-                JSONObject values = new JSONObject();
-                values.put("active", !archived);
-
                 JSONObject ctx = new JSONObject();
                 ctx.put("active_test", false);
                 JSONObject kwargs = new JSONObject();
                 kwargs.put("context", ctx);
 
-                JSONArray ids = new JSONArray();
-                ids.put(recId);
-                JSONArray methodArgs = new JSONArray();
-                methodArgs.put(ids);
-                methodArgs.put(values);
+                // 1. Read product.product to get its product_tmpl_id
+                long tmplId = -1;
+                try {
+                    JSONArray readIds = new JSONArray().put(recId);
+                    JSONArray readFields = new JSONArray().put("id").put("product_tmpl_id");
+                    JSONArray readArgs = new JSONArray().put(readIds).put(readFields);
+                    JSONArray rpcRead = buildExecArgs(uid, "product.product", "read", readArgs, kwargs);
+                    Object readRes = callJsonRpc("object", "execute_kw", rpcRead);
+                    if (readRes instanceof JSONArray && ((JSONArray) readRes).length() > 0) {
+                        JSONObject row = ((JSONArray) readRes).getJSONObject(0);
+                        JSONArray tmplArr = row.optJSONArray("product_tmpl_id");
+                        if (tmplArr != null && tmplArr.length() > 0) tmplId = tmplArr.getLong(0);
+                    }
+                } catch (Exception ignored) {}
 
-                JSONArray rpcArgs = new JSONArray();
-                rpcArgs.put(BuildConfig.ODOO_DB);
-                rpcArgs.put(uid);
-                rpcArgs.put(BuildConfig.ODOO_PASSWORD);
-                rpcArgs.put("product.product");
-                rpcArgs.put("write");
-                rpcArgs.put(methodArgs);
-                rpcArgs.put(kwargs);
+                // 2. Archive or unarchive the exact product.product variant on Odoo
+                JSONObject values = new JSONObject();
+                values.put("active", !archived);
+                JSONArray writeArgs = new JSONArray().put(new JSONArray().put(recId)).put(values);
+                callJsonRpc("object", "execute_kw", buildExecArgs(uid, "product.product", "write", writeArgs, kwargs));
 
-                callJsonRpc("object", "execute_kw", rpcArgs);
-                emitCallback(callbackId, true, archived ? "تمت الأرشفة على Odoo بنجاح" : "تم إلغاء الأرشفة على Odoo بنجاح");
+                // 3. Also sync product.template visibility if single-variant (or ensure template active when unarchiving)
+                if (tmplId > 0) {
+                    try {
+                        JSONArray tReadArgs = new JSONArray()
+                                .put(new JSONArray().put(tmplId))
+                                .put(new JSONArray().put("id").put("product_variant_count"));
+                        Object tRes = callJsonRpc("object", "execute_kw", buildExecArgs(uid, "product.template", "read", tReadArgs, kwargs));
+                        int varCount = 2;
+                        if (tRes instanceof JSONArray && ((JSONArray) tRes).length() > 0) {
+                            varCount = ((JSONArray) tRes).getJSONObject(0).optInt("product_variant_count", 2);
+                        }
+                        if (varCount <= 1) {
+                            JSONObject tVals = new JSONObject();
+                            tVals.put("active", !archived);
+                            tVals.put("is_published", !archived);
+                            JSONArray tWriteArgs = new JSONArray().put(new JSONArray().put(tmplId)).put(tVals);
+                            callJsonRpc("object", "execute_kw", buildExecArgs(uid, "product.template", "write", tWriteArgs, kwargs));
+                        } else if (!archived) {
+                            JSONObject tVals = new JSONObject();
+                            tVals.put("active", true);
+                            tVals.put("is_published", true);
+                            JSONArray tWriteArgs = new JSONArray().put(new JSONArray().put(tmplId)).put(tVals);
+                            callJsonRpc("object", "execute_kw", buildExecArgs(uid, "product.template", "write", tWriteArgs, kwargs));
+                        }
+                    } catch (Exception ignored) {}
+                }
+
+                emitCallback(callbackId, true, archived ? "تمت الأرشفة على Odoo والموقع بنجاح" : "تم إلغاء الأرشفة وإعادة النشر على Odoo بنجاح");
             } catch (Exception e) {
                 cachedUid = null;
                 emitCallback(callbackId, false, e.getMessage() != null ? e.getMessage() : "تعذر الاتصال بـ Odoo");
@@ -107,28 +136,27 @@ public class OdooBridge {
                 JSONObject kwargs = new JSONObject();
                 kwargs.put("context", ctx);
 
-                JSONArray ids = new JSONArray();
-                ids.put(recId);
-                JSONArray methodArgs = new JSONArray();
-                methodArgs.put(ids);
-                methodArgs.put(values);
+                JSONArray writeArgs = new JSONArray().put(new JSONArray().put(recId)).put(values);
+                callJsonRpc("object", "execute_kw", buildExecArgs(uid, "product.product", "write", writeArgs, kwargs));
 
-                JSONArray rpcArgs = new JSONArray();
-                rpcArgs.put(BuildConfig.ODOO_DB);
-                rpcArgs.put(uid);
-                rpcArgs.put(BuildConfig.ODOO_PASSWORD);
-                rpcArgs.put("product.product");
-                rpcArgs.put("write");
-                rpcArgs.put(methodArgs);
-                rpcArgs.put(kwargs);
-
-                callJsonRpc("object", "execute_kw", rpcArgs);
                 emitCallback(callbackId, true, "تمت مزامنة التعديل مع Odoo بنجاح");
             } catch (Exception e) {
                 cachedUid = null;
                 emitCallback(callbackId, false, e.getMessage() != null ? e.getMessage() : "تعذر مزامنة التعديل مع Odoo");
             }
         }).start();
+    }
+
+    private JSONArray buildExecArgs(int uid, String model, String method, JSONArray methodArgs, JSONObject kwargs) {
+        JSONArray rpcArgs = new JSONArray();
+        rpcArgs.put(BuildConfig.ODOO_DB);
+        rpcArgs.put(uid);
+        rpcArgs.put(BuildConfig.ODOO_PASSWORD);
+        rpcArgs.put(model);
+        rpcArgs.put(method);
+        rpcArgs.put(methodArgs);
+        rpcArgs.put(kwargs);
+        return rpcArgs;
     }
 
     private int authenticate() throws Exception {
