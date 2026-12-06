@@ -815,9 +815,16 @@ function renderOrder() {
 }
 
 // 6. CUSTOMERS SCREEN
+function getCustomerOpeningDebt(cOrId) {
+  const c = (cOrId && typeof cOrId === 'object') ? cOrId : cBy(cOrId);
+  if (!c) return 0;
+  return Math.max(0, Number(c.opening_debt || 0));
+}
+
 function getCustomerTotalDebt(custId) {
   const ords = getOrders().filter(o => String(o.cid || o.customer_id) === String(custId));
-  return ords.reduce((sum, o) => sum + getOrderOps(o).remaining, 0);
+  const ordersDebt = ords.reduce((sum, o) => sum + getOrderOps(o).remaining, 0);
+  return ordersDebt + getCustomerOpeningDebt(custId);
 }
 
 function customerFilters() {
@@ -861,7 +868,8 @@ function customerResults() {
       const name = c.display_name || c.name;
       const custOrds = ords.filter(o => String(o.cid || o.customer_id) === String(c.id));
       const count = custOrds.length;
-      const debt = custOrds.reduce((sum, o) => sum + getOrderOps(o).remaining, 0);
+      const openingDebt = getCustomerOpeningDebt(c);
+      const debt = custOrds.reduce((sum, o) => sum + getOrderOps(o).remaining, 0) + openingDebt;
       return '<div class="customer-card" style="display:flex;flex-direction:column;align-items:stretch;gap:10px;cursor:default">' +
         '<button type="button" data-customer="' + c.id + '" style="display:flex;align-items:center;gap:11px;width:100%;text-align:right;background:none;border:0;padding:0">' +
           avatar(c) +
@@ -871,7 +879,8 @@ function customerResults() {
           '</div>' +
           '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">' +
             (debt > 0 ?
-              '<span class="badge" style="background:#fff0f1;color:var(--red);font-weight:700">مديون: ' + money(debt) + ' ج.م</span>' :
+              '<span class="badge" style="background:#fff0f1;color:var(--red);font-weight:700">مديون: ' + money(debt) + ' ج.م</span>' +
+              (openingDebt > 0 ? '<small style="font-size:10px;color:#b26a00">سابقة: ' + money(openingDebt) + ' ج.م</small>' : '') :
               '<span class="badge" style="background:var(--green-bg);color:var(--green)">خالص</span>') +
           '</div>' +
         '</button>' +
@@ -910,7 +919,9 @@ function renderCustomer() {
   const ords = getOrders();
   const list = ords.filter(o => String(o.cid || o.customer_id) === String(c.id));
   const name = c.display_name || c.name;
-  const totalDebt = list.reduce((s, o) => s + getOrderOps(o).remaining, 0);
+  const openingDebt = getCustomerOpeningDebt(c);
+  const ordersDebt = list.reduce((s, o) => s + getOrderOps(o).remaining, 0);
+  const totalDebt = ordersDebt + openingDebt;
   const latestUnpaidOrder = list.find(o => getOrderOps(o).remaining > 0);
 
   return '<section class="customer-profile">' +
@@ -919,8 +930,13 @@ function renderCustomer() {
     '<p class="meta">' + esc(c.phone_e164 || c.phone || '') + (c.city ? ' · ' + esc(c.city) : '') + (c.address ? ' — ' + esc(c.address) : '') + '</p>' +
     '<div class="profile-stats">' +
       '<div><strong>' + list.length + '</strong><small>إجمالي الطلبات</small></div>' +
-      '<div><strong style="color:' + (totalDebt > 0 ? 'var(--red)' : 'var(--green)') + '">' + money(totalDebt) + '</strong><small>مديونية متبقية (ج.م)</small></div>' +
+      '<div><strong style="color:' + (totalDebt > 0 ? 'var(--red)' : 'var(--green)') + '">' + money(totalDebt) + '</strong><small>إجمالي المديونية (ج.م)</small></div>' +
     '</div>' +
+    (openingDebt > 0 ?
+      '<div style="margin-top:12px;padding:11px 13px;background:#fff4de;border:1px solid #ebd5ab;border-radius:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:right">' +
+        '<div><b style="font-size:12px;color:#8c5c14;display:block">مديونية سابقة (قبل البرنامج)</b><small style="font-size:11px;color:#7a5920">متبقي عليه: <b>' + money(openingDebt) + ' ج.م</b></small></div>' +
+        '<button type="button" class="primary-btn" style="width:auto;min-height:36px;padding:6px 12px;font-size:11px;background:var(--green)" data-action="open-settle-opening-debt-modal" data-id="' + c.id + '">' + icon('wallet') + ' سداد</button>' +
+      '</div>' : '') +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">' +
       '<button type="button" class="secondary-btn" data-action="open-edit-customer-modal" data-id="' + c.id + '" style="padding:8px;font-size:12px;min-height:38px">' +
         icon('sliders') + ' تعديل بيانات العميل' +
@@ -951,9 +967,10 @@ function openEditCustomerModal(customerId) {
   const phone = c.phone_e164 || c.phone || '';
   const city = c.city || '';
   const address = c.address || '';
+  const openingDebt = getCustomerOpeningDebt(c);
 
   openModal('تعديل بيانات العميل',
-    '<p class="sheet-description">تعديل الاسم أو رقم التليفون أو العنوان للعميل «' + esc(name) + '»</p>' +
+    '<p class="sheet-description">تعديل الاسم أو رقم التليفون أو العنوان أو المديونية السابقة للعميل «' + esc(name) + '»</p>' +
     '<form id="edit-customer-form" data-id="' + c.id + '">' +
       '<label class="field-label" for="edit-cust-name">اسم العميل *</label>' +
       '<input type="text" id="edit-cust-name" class="field" value="' + esc(name) + '" required>' +
@@ -963,6 +980,8 @@ function openEditCustomerModal(customerId) {
       '<input type="text" id="edit-cust-city" class="field" value="' + esc(city) + '">' +
       '<label class="field-label" for="edit-cust-address">العنوان بالتفصيل</label>' +
       '<input type="text" id="edit-cust-address" class="field" value="' + esc(address) + '">' +
+      '<label class="field-label" for="edit-cust-debt">مديونية سابقة على العميل (ج.م)</label>' +
+      '<input type="number" id="edit-cust-debt" class="field ltr" min="0" step="any" value="' + openingDebt + '" placeholder="0">' +
       '<div class="inline-error" id="edit-cust-error"></div>' +
       '<button type="submit" class="primary-btn" id="edit-cust-submit" style="margin-top:16px">' +
         icon('check') + ' حفظ التعديلات' +
@@ -2199,6 +2218,8 @@ function openNewCustomerModal() {
       '<input type="text" id="new-cust-city" class="field" placeholder="مثال: الإسكندرية">' +
       '<label class="field-label" for="new-cust-address">العنوان بالتفصيل</label>' +
       '<input type="text" id="new-cust-address" class="field" placeholder="المنطقة، الشارع، رقم العقار">' +
+      '<label class="field-label" for="new-cust-debt">مديونية سابقة على العميل (ج.م)</label>' +
+      '<input type="number" id="new-cust-debt" class="field ltr" min="0" step="any" placeholder="0 (اتركه فارغاً لو مش عليه فلوس)">' +
       '<div class="inline-error" id="new-cust-error"></div>' +
       '<button type="submit" class="primary-btn" id="new-cust-submit" style="margin-top:16px">' +
         icon('check') + ' حفظ العميل الجديد' +
@@ -2232,7 +2253,8 @@ function renderCustody() {
   const netCustodyCash = totalInflowCash - totalExpCash;
 
   const ords = getOrders();
-  const totalRemainingDebt = ords.reduce((s, o) => s + getOrderOps(o).remaining, 0);
+  const totalOpeningDebts = getCustomers().reduce((s, c) => s + getCustomerOpeningDebt(c), 0);
+  const totalRemainingDebt = ords.reduce((s, o) => s + getOrderOps(o).remaining, 0) + totalOpeningDebts;
 
   const baseCustody = 15;
   const custodianTotalSpools = Math.max(0, baseCustody + receivedTotalQty - totalDisbursedQty);
@@ -2329,7 +2351,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.5') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.6') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -2646,6 +2668,34 @@ function advanceOrderModal() {
 }
 
 // RECORD 9: SETTLE DEBT MODAL (سداد دائن العميل)
+function openSettleOpeningDebtModal(custId) {
+  const c = cBy(custId);
+  if (!c) return;
+  const openingDebt = getCustomerOpeningDebt(c);
+  if (openingDebt <= 0) {
+    toast('لا توجد مديونية سابقة متبقية على هذا العميل');
+    return;
+  }
+  const custName = c.display_name || c.name || 'عميل';
+  openModal('سداد من المديونية السابقة',
+    '<div class="price-highlight-box" style="margin-bottom:14px">' +
+      '<div class="calc-row"><span>العميل:</span><b>' + esc(custName) + '</b></div>' +
+      '<div class="calc-row"><span>المديونية السابقة المتبقية:</span><b style="color:var(--red);font-size:16px">' + money(openingDebt) + ' ج.م</b></div>' +
+    '</div>' +
+    '<form id="settle-opening-debt-form" data-id="' + c.id + '">' +
+      '<label class="field-label" for="settle-opening-amount">المبلغ المحصل الآن (ج.م) *</label>' +
+      '<input type="number" id="settle-opening-amount" class="field ltr" min="1" step="any" value="' + openingDebt + '" required>' +
+      '<label class="field-label" for="settle-opening-source">طريقة تحصيل الفلوس *</label>' +
+      '<select id="settle-opening-source" class="field" style="direction:rtl">' +
+        '<option value="كاش نقدي مباشر (سداد مديونية سابقة)">كاش نقدي مباشر (سداد مديونية سابقة)</option>' +
+        '<option value="تحويل إنستا باي / فودافون كاش">تحويل إنستا باي / فودافون كاش</option>' +
+      '</select>' +
+      '<div class="inline-error" id="settle-opening-debt-error"></div>' +
+      '<button type="submit" class="primary-btn" style="background:var(--green);margin-top:16px">' + icon('check') + ' تأكيد السداد وخصمه من المديونية</button>' +
+    '</form>'
+  );
+}
+
 function openSettleDebtModal(orderId) {
   const o = oBy(orderId);
   if (!o) return;
@@ -2955,7 +3005,9 @@ function renderDisbursementModal() {
       '<label class="field-label" for="disb-cust-city">المحافظة / المدينة</label>' +
       '<input type="text" id="disb-cust-city" class="field" placeholder="مثال: الإسكندرية">' +
       '<label class="field-label" for="disb-cust-address">العنوان بالتفصيل</label>' +
-      '<input type="text" id="disb-cust-address" class="field" placeholder="المنطقة والشارع">';
+      '<input type="text" id="disb-cust-address" class="field" placeholder="المنطقة والشارع">' +
+      '<label class="field-label" for="disb-cust-debt">مديونية سابقة على العميل (ج.م)</label>' +
+      '<input type="number" id="disb-cust-debt" class="field ltr" min="0" step="any" placeholder="0 (اختياري)">';
   }
 
   // Multi-item rows HTML
@@ -3305,6 +3357,12 @@ document.addEventListener('click', async e => {
     case 'open-settle-debt-modal': {
       const orderId = b.dataset.id;
       openSettleDebtModal(orderId);
+      break;
+    }
+
+    case 'open-settle-opening-debt-modal': {
+      const custId = b.dataset.id;
+      openSettleOpeningDebtModal(custId);
       break;
     }
 
@@ -4416,6 +4474,7 @@ document.addEventListener('submit', async e => {
       const custPhone = $('#disb-cust-phone')?.value.trim();
       const custCity = $('#disb-cust-city')?.value.trim();
       const custAddress = $('#disb-cust-address')?.value.trim();
+      const custDebt = Math.max(0, Number($('#disb-cust-debt')?.value || 0));
 
       if (!custName) {
         errBox.textContent = 'يرجى كتابة اسم العميل الجديد.';
@@ -4431,7 +4490,8 @@ document.addEventListener('submit', async e => {
             displayName: custName,
             phone: custPhone,
             city: custCity,
-            address: custAddress
+            address: custAddress,
+            openingDebt: custDebt
           });
           customerId = newC.id;
           state.liveCustomers.unshift(newC);
@@ -4445,6 +4505,7 @@ document.addEventListener('submit', async e => {
             city: custCity || 'القاهرة',
             area: custCity || 'القاهرة',
             address: custAddress || 'عنوان تجريبي',
+            opening_debt: custDebt,
             color: 'red'
           });
         }
@@ -4681,6 +4742,7 @@ document.addEventListener('submit', async e => {
     const phone = $('#edit-cust-phone')?.value.trim();
     const city = $('#edit-cust-city')?.value.trim() || 'القاهرة';
     const address = $('#edit-cust-address')?.value.trim() || '';
+    const openingDebt = Math.max(0, Number($('#edit-cust-debt')?.value || 0));
     const errBox = $('#edit-cust-error');
     const btn = $('#edit-cust-submit');
 
@@ -4700,7 +4762,8 @@ document.addEventListener('submit', async e => {
           displayName: name,
           phone: phone,
           city: city,
-          address: address
+          address: address,
+          openingDebt: openingDebt
         });
       }
 
@@ -4713,6 +4776,7 @@ document.addEventListener('submit', async e => {
         c.city = city;
         c.area = city;
         c.address = address;
+        c.opening_debt = openingDebt;
       }
 
       closeModal();
@@ -4734,6 +4798,7 @@ document.addEventListener('submit', async e => {
     const phone = $('#new-cust-phone')?.value.trim();
     const city = $('#new-cust-city')?.value.trim() || 'القاهرة';
     const address = $('#new-cust-address')?.value.trim() || '';
+    const openingDebt = Math.max(0, Number($('#new-cust-debt')?.value || 0));
     const errBox = $('#new-cust-error');
     const btn = $('#new-cust-submit');
 
@@ -4753,7 +4818,8 @@ document.addEventListener('submit', async e => {
           displayName: name,
           phone: phone,
           city: city,
-          address: address
+          address: address,
+          openingDebt: openingDebt
         });
         state.liveCustomers.unshift(newC);
         state.selectedCustomer = newC.id;
@@ -4767,6 +4833,7 @@ document.addEventListener('submit', async e => {
           city: city,
           area: city,
           address: address,
+          opening_debt: openingDebt,
           color: 'red'
         };
         demoCustomers.unshift(newC);
@@ -4775,7 +4842,9 @@ document.addEventListener('submit', async e => {
 
       closeModal();
       render(false);
-      toast('تم إضافة العميل «' + name + '» بنجاح!');
+      toast(openingDebt > 0
+        ? 'تم إضافة العميل «' + name + '» بمديونية سابقة ' + money(openingDebt) + ' ج.م!'
+        : 'تم إضافة العميل «' + name + '» بنجاح!');
     } catch (err) {
       if (errBox) errBox.textContent = 'فشل حفظ العميل: ' + err.message;
       if (btn) {
@@ -4783,6 +4852,55 @@ document.addEventListener('submit', async e => {
         btn.innerHTML = icon('check') + ' حفظ العميل الجديد';
       }
     }
+    return;
+  }
+
+  // SETTLE OPENING DEBT FORM SUBMISSION (سداد مديونية سابقة على العميل)
+  if (e.target.id === 'settle-opening-debt-form') {
+    const custId = e.target.dataset.id;
+    const c = cBy(custId);
+    if (!c) return;
+    const curDebt = getCustomerOpeningDebt(c);
+    const amountPaid = Number($('#settle-opening-amount')?.value || 0);
+    const sourceMethod = $('#settle-opening-source')?.value || 'كاش نقدي مباشر (سداد مديونية سابقة)';
+    if (amountPaid <= 0) {
+      const errBox = $('#settle-opening-debt-error');
+      if (errBox) errBox.textContent = 'يرجى إدخال مبلغ سداد صحيح.';
+      return;
+    }
+
+    const newOpeningDebt = Math.max(0, curDebt - amountPaid);
+    c.opening_debt = newOpeningDebt;
+
+    if (window.EnzaDB?.customers) {
+      try {
+        await window.EnzaDB.customers.update(c.id, {
+          displayName: c.display_name || c.name || '',
+          phone: c.phone_e164 || c.phone || '',
+          city: c.city || 'القاهرة',
+          address: c.address || '',
+          openingDebt: newOpeningDebt
+        });
+      } catch (_) {}
+    }
+
+    const hist = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]');
+    hist.unshift({
+      id: Date.now(),
+      created_at: new Date().toISOString(),
+      type: 'settle_debt',
+      cash_collected: amountPaid,
+      cash_remaining: newOpeningDebt,
+      qty: 0,
+      variant_id: null,
+      notes: sourceMethod,
+      customer_name: (c.display_name || c.name || 'عميل')
+    });
+    localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+
+    closeModal();
+    toast('تم خصم ' + money(amountPaid) + ' ج.م من المديونية السابقة (المتبقي: ' + money(newOpeningDebt) + ' ج.م)');
+    render(false);
     return;
   }
 

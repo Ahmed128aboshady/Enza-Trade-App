@@ -819,15 +819,33 @@
     // CUSTOMERS
     // ------------------------------------------------------------------------
     customers: {
-      async create({ displayName, phone, city, address }) {
+      _packArea(cityOrArea, openingDebt) {
+        const clean = String(cityOrArea || 'القاهرة').replace(/\|DEBT:[0-9.]+/g, '').trim() || 'القاهرة';
+        const d = Math.max(0, Number(openingDebt || 0));
+        return d > 0 ? `${clean}|DEBT:${d}` : clean;
+      },
+      _unpack(c) {
+        if (!c) return c;
+        const rawArea = String(c.area || '');
+        const m = rawArea.match(/\|DEBT:([0-9.]+)/);
+        const parsedDebt = m ? Math.max(0, Number(m[1]) || 0) : 0;
+        const cleanArea = rawArea.replace(/\|DEBT:[0-9.]+/g, '').trim() || c.city || '';
+        const debtVal = c.opening_debt !== undefined && c.opening_debt !== null
+          ? Math.max(0, Number(c.opening_debt) || 0)
+          : parsedDebt;
+        return { ...c, area: cleanArea, opening_debt: debtVal };
+      },
+      async create({ displayName, phone, city, address, openingDebt = 0 }) {
         const sb = getClient();
         const colorPalette = ['red', 'green', 'blue', 'purple', 'ink'];
         const randomColor = colorPalette[Math.floor(Math.random() * colorPalette.length)];
+        const debtNum = Math.max(0, Number(openingDebt || 0));
+        const cleanCity = city?.trim() || 'القاهرة';
         const payload = {
           display_name: displayName.trim(),
           phone_e164: phone?.trim() || '+201000000000',
-          city: city?.trim() || 'القاهرة',
-          area: city?.trim() || 'القاهرة',
+          city: cleanCity,
+          area: this._packArea(cleanCity, debtNum),
           address: address?.trim() || 'عنوان العميل',
           color: randomColor
         };
@@ -839,13 +857,24 @@
               .insert([payload])
               .select()
               .single();
-            if (!error && data) return data;
+            if (!error && data) {
+              const unpacked = this._unpack(data);
+              unpacked.opening_debt = debtNum;
+              try {
+                const overrides = JSON.parse(localStorage.getItem('enza_customer_overrides') || '{}');
+                overrides[unpacked.id] = { ...(overrides[unpacked.id] || {}), opening_debt: debtNum };
+                localStorage.setItem('enza_customer_overrides', JSON.stringify(overrides));
+              } catch (_) {}
+              return unpacked;
+            }
           } catch (e) {}
         }
 
         const localCustomer = {
           id: 'cust_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
           ...payload,
+          area: cleanCity,
+          opening_debt: debtNum,
           created_at: new Date().toISOString()
         };
         try {
@@ -868,14 +897,14 @@
               orders:orders(id, display_number, total_amount, fulfillment_status, placed_at)
             `)
             .order('display_name', { ascending: true });
-          if (!error && data) results = data;
+          if (!error && data) results = data.map(c => this._unpack(c));
         } catch (e) {}
 
         try {
           const localList = JSON.parse(localStorage.getItem('enza_local_customers') || '[]');
           localList.forEach(lc => {
             if (!results.some(r => String(r.id) === String(lc.id) || (r.phone_e164 && r.phone_e164 === lc.phone_e164 && r.display_name === lc.display_name))) {
-              results.unshift(lc);
+              results.unshift(this._unpack(lc));
             }
           });
         } catch (e) {}
@@ -886,7 +915,7 @@
             results = results.filter(c => !deletedIds.includes(String(c.id)));
           }
           const overrides = JSON.parse(localStorage.getItem('enza_customer_overrides') || '{}');
-          results = results.map(c => overrides[c.id] ? { ...c, ...overrides[c.id] } : c);
+          results = results.map(c => overrides[c.id] ? this._unpack({ ...c, ...overrides[c.id] }) : c);
         } catch (e) {}
 
         if (query && query.trim()) {
@@ -902,33 +931,44 @@
         return results;
       },
 
-      async update(id, { displayName, phone, city, address }) {
+      async update(id, { displayName, phone, city, address, openingDebt }) {
         const sb = getClient();
-        const updates = {
+        const cleanCity = city?.trim() || 'القاهرة';
+        const hasDebt = openingDebt !== undefined && openingDebt !== null;
+        const debtNum = hasDebt ? Math.max(0, Number(openingDebt) || 0) : undefined;
+        const dbUpdates = {
           display_name: displayName.trim(),
           phone_e164: phone?.trim() || '',
-          city: city?.trim() || 'القاهرة',
-          area: city?.trim() || 'القاهرة',
+          city: cleanCity,
+          area: hasDebt ? this._packArea(cleanCity, debtNum) : cleanCity,
           address: address?.trim() || ''
+        };
+        const cleanUpdates = {
+          display_name: dbUpdates.display_name,
+          phone_e164: dbUpdates.phone_e164,
+          city: cleanCity,
+          area: cleanCity,
+          address: dbUpdates.address,
+          ...(hasDebt ? { opening_debt: debtNum } : {})
         };
 
         if (sb && !String(id).startsWith('cust_')) {
           try {
-            await sb.from('customers').update(updates).eq('id', id);
+            await sb.from('customers').update(dbUpdates).eq('id', id);
           } catch (e) {}
         }
 
         try {
           const localList = JSON.parse(localStorage.getItem('enza_local_customers') || '[]');
-          const updatedLocal = localList.map(c => String(c.id) === String(id) ? { ...c, ...updates } : c);
+          const updatedLocal = localList.map(c => String(c.id) === String(id) ? { ...c, ...cleanUpdates } : c);
           localStorage.setItem('enza_local_customers', JSON.stringify(updatedLocal));
 
           const overrides = JSON.parse(localStorage.getItem('enza_customer_overrides') || '{}');
-          overrides[id] = updates;
+          overrides[id] = { ...(overrides[id] || {}), ...cleanUpdates };
           localStorage.setItem('enza_customer_overrides', JSON.stringify(overrides));
         } catch (e) {}
 
-        return { id, ...updates };
+        return { id, ...cleanUpdates };
       },
 
       async delete(id) {
