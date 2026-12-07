@@ -545,13 +545,14 @@
           };
           localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
 
-          if (sb) {
-            await sb.from('orders').update({
-              paid_amount: Number(paidAmount || 0),
-              remaining_amount: Number(remainingAmount || 0)
-            }).eq('id', orderId);
-          }
-        } catch (e) {}
+            if (sb) {
+              await sb.from('orders').update({
+                paid_amount: Number(paidAmount || 0),
+                remaining_amount: Number(remainingAmount || 0)
+              }).eq('id', orderId);
+            }
+          } catch (e) {}
+          try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
       },
 
       async updateOrderShipping(orderId, shippingAmount) {
@@ -570,6 +571,7 @@
             }).eq('id', orderId);
           }
         } catch (e) {}
+        try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
       },
 
       async createManualDisbursement({ customerId, items = [], totalAmount, paidAmount, remainingAmount, shippingAmount = 0, waybillImageUrl = null }) {
@@ -758,6 +760,7 @@
           const filtered = list.filter(x => String(x.id) !== String(id));
           localStorage.setItem('enza_expenses', JSON.stringify(filtered));
         } catch(e) {}
+        try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch(_) {}
         return true;
       },
 
@@ -767,6 +770,7 @@
           list.unshift(exp);
           localStorage.setItem('enza_expenses', JSON.stringify(list));
         } catch(e) {}
+        try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch(_) {}
       }
     },
 
@@ -897,7 +901,9 @@
               orders:orders(id, display_number, total_amount, fulfillment_status, placed_at)
             `)
             .order('display_name', { ascending: true });
-          if (!error && data) results = data.map(c => this._unpack(c));
+          if (!error && data) results = data
+            .filter(c => c.phone_e164 !== '__ENZA_CLOUD_LEDGER__' && c.display_name !== '__ENZA_CLOUD_LEDGER__')
+            .map(c => this._unpack(c));
         } catch (e) {}
 
         try {
@@ -1009,6 +1015,284 @@
           .single();
         if (error) throw error;
         return data;
+      }
+    },
+
+    // ------------------------------------------------------------------------
+    // CLOUD SYNC LEDGER (Syncs expenses, custody, order_ops & migrates local data)
+    // ------------------------------------------------------------------------
+    cloudSync: {
+      LEDGER_KEY: '__ENZA_CLOUD_LEDGER__',
+      _pushTimer: null,
+
+      _mergeById(localArr, cloudArr) {
+        const map = new Map();
+        (Array.isArray(cloudArr) ? cloudArr : []).forEach(item => {
+          if (item && item.id !== undefined) map.set(String(item.id), item);
+        });
+        (Array.isArray(localArr) ? localArr : []).forEach(item => {
+          if (item && item.id !== undefined && !map.has(String(item.id))) {
+            map.set(String(item.id), item);
+          }
+        });
+        return Array.from(map.values()).sort((a, b) => {
+          const ta = new Date(a.created_at || 0).getTime();
+          const tb = new Date(b.created_at || 0).getTime();
+          return tb - ta;
+        });
+      },
+
+      async _getLedgerRow() {
+        const sb = getClient();
+        if (!sb) return null;
+        try {
+          const { data, error } = await sb
+            .from('customers')
+            .select('id, address, updated_at')
+            .eq('phone_e164', this.LEDGER_KEY)
+            .limit(1);
+          if (!error && Array.isArray(data) && data.length > 0) return data[0];
+        } catch (_) {}
+        return null;
+      },
+
+      async pullAndMerge() {
+        const sb = getClient();
+        if (!sb) return false;
+        const row = await this._getLedgerRow();
+        if (!row || !row.address) return false;
+        let cloud = null;
+        try { cloud = JSON.parse(row.address); } catch (_) { return false; }
+        if (!cloud || typeof cloud !== 'object') return false;
+
+        try {
+          const localExp = JSON.parse(localStorage.getItem('enza_expenses') || '[]');
+          const mergedExp = this._mergeById(localExp, cloud.expenses || []);
+          localStorage.setItem('enza_expenses', JSON.stringify(mergedExp));
+
+          const localMov = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]');
+          const mergedMov = this._mergeById(localMov, cloud.movements || []);
+          localStorage.setItem('enza_custodian_movements', JSON.stringify(mergedMov));
+
+          const localOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
+          const mergedOps = { ...(cloud.orderOps || {}), ...localOps };
+          // Prefer cloud payment values when cloud has newer payment info
+          if (cloud.orderOps) {
+            for (const [oid, cOps] of Object.entries(cloud.orderOps)) {
+              const lOps = localOps[oid];
+              if (!lOps) {
+                mergedOps[oid] = cOps;
+              } else {
+                mergedOps[oid] = {
+                  ...lOps,
+                  ...cOps,
+                  waybill_image_url: cOps.waybill_image_url || lOps.waybill_image_url,
+                  payment_proof_url: cOps.payment_proof_url || lOps.payment_proof_url
+                };
+              }
+            }
+          }
+          localStorage.setItem('enza_order_ops', JSON.stringify(mergedOps));
+        } catch (_) {}
+        return true;
+      },
+
+      async pushNow() {
+        const sb = getClient();
+        if (!sb) return false;
+        try {
+          const { data: sess } = await sb.auth.getSession();
+          if (!sess || !sess.session) return false;
+        } catch (_) { return false; }
+
+        try {
+          // Pull first so we never overwrite another device's newer entries
+          await this.pullAndMerge();
+
+          const expenses = JSON.parse(localStorage.getItem('enza_expenses') || '[]').slice(0, 400);
+          const movements = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]').slice(0, 500);
+          const rawOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
+          const orderOps = {};
+          for (const [k, v] of Object.entries(rawOps)) {
+            if (!v || typeof v !== 'object') continue;
+            orderOps[k] = {
+              ...v,
+              // Keep base64 proofs under 150KB so cloud sync stays fast
+              waybill_image_url: (v.waybill_image_url && String(v.waybill_image_url).length > 150000) ? undefined : v.waybill_image_url,
+              payment_proof_url: (v.payment_proof_url && String(v.payment_proof_url).length > 150000) ? undefined : v.payment_proof_url
+            };
+          }
+
+          const payloadStr = JSON.stringify({
+            expenses,
+            movements,
+            orderOps,
+            updatedAt: new Date().toISOString()
+          });
+
+          const existing = await this._getLedgerRow();
+          if (existing && existing.id) {
+            const { error } = await sb
+              .from('customers')
+              .update({ address: payloadStr })
+              .eq('id', existing.id);
+            return !error;
+          } else {
+            const { error } = await sb
+              .from('customers')
+              .insert([{
+                display_name: this.LEDGER_KEY,
+                phone_e164: this.LEDGER_KEY,
+                city: 'SYSTEM',
+                area: 'SYSTEM',
+                address: payloadStr,
+                color: 'ink'
+              }]);
+            return !error;
+          }
+        } catch (_) {
+          return false;
+        }
+      },
+
+      push() {
+        clearTimeout(this._pushTimer);
+        this._pushTimer = setTimeout(() => { this.pushNow(); }, 400);
+      },
+
+      async migrateLocalToCloud() {
+        const sb = getClient();
+        if (!sb) return { customers: 0, orders: 0, variants: 0, ledger: false };
+        try {
+          const { data: sess } = await sb.auth.getSession();
+          if (!sess || !sess.session) return { customers: 0, orders: 0, variants: 0, ledger: false };
+        } catch (_) { return { customers: 0, orders: 0, variants: 0, ledger: false }; }
+
+        const stats = { customers: 0, orders: 0, variants: 0, ledger: false };
+        const custIdMap = {};
+
+        // 1. Migrate local-only customers (cust_...)
+        try {
+          const localCusts = JSON.parse(localStorage.getItem('enza_local_customers') || '[]');
+          const remainingCusts = [];
+          for (const lc of localCusts) {
+            if (!lc || !String(lc.id || '').startsWith('cust_')) continue;
+            const debtNum = Math.max(0, Number(lc.opening_debt || 0));
+            const cleanCity = lc.city || 'القاهرة';
+            const { data, error } = await sb.from('customers').insert([{
+              display_name: lc.display_name || lc.name || 'عميل',
+              phone_e164: lc.phone_e164 || lc.phone || '+201000000000',
+              city: cleanCity,
+              area: EnzaDB.customers._packArea(cleanCity, debtNum),
+              address: lc.address || '',
+              color: lc.color || 'red'
+            }]).select().single();
+            if (!error && data) {
+              custIdMap[String(lc.id)] = data.id;
+              stats.customers++;
+            } else {
+              remainingCusts.push(lc);
+            }
+          }
+          localStorage.setItem('enza_local_customers', JSON.stringify(remainingCusts));
+        } catch (_) {}
+
+        // 2. Push customer overrides (edits & opening_debt)
+        try {
+          const overrides = JSON.parse(localStorage.getItem('enza_customer_overrides') || '{}');
+          const remainingOverrides = {};
+          for (const [cid, ov] of Object.entries(overrides)) {
+            const realId = custIdMap[cid] || cid;
+            if (String(realId).startsWith('cust_')) { remainingOverrides[cid] = ov; continue; }
+            const cleanCity = ov.city || 'القاهرة';
+            const dbUpd = {};
+            if (ov.display_name) dbUpd.display_name = ov.display_name;
+            if (ov.phone_e164 !== undefined) dbUpd.phone_e164 = ov.phone_e164;
+            if (ov.city) dbUpd.city = cleanCity;
+            if (ov.address !== undefined) dbUpd.address = ov.address;
+            if (ov.opening_debt !== undefined) dbUpd.area = EnzaDB.customers._packArea(cleanCity, ov.opening_debt);
+            if (Object.keys(dbUpd).length > 0) {
+              const { error } = await sb.from('customers').update(dbUpd).eq('id', realId);
+              if (error) remainingOverrides[cid] = ov;
+            }
+          }
+          localStorage.setItem('enza_customer_overrides', JSON.stringify(remainingOverrides));
+        } catch (_) {}
+
+        // 3. Migrate local-only orders (ord_...)
+        try {
+          const localOrds = JSON.parse(localStorage.getItem('enza_local_orders') || '[]');
+          const orderOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
+          const remainingOrds = [];
+          for (const lo of localOrds) {
+            if (!lo || !String(lo.id || '').startsWith('ord_')) continue;
+            const realCustId = custIdMap[String(lo.customer_id)] || lo.customer_id;
+            if (!realCustId || String(realCustId).startsWith('cust_')) {
+              remainingOrds.push(lo);
+              continue;
+            }
+            const { data: ordData, error: ordErr } = await sb.from('orders').insert([{
+              display_number: lo.display_number || ('EN-MIG-' + Math.floor(1000 + Math.random() * 9000)),
+              customer_id: realCustId,
+              placed_at: lo.placed_at || new Date().toISOString(),
+              fulfillment_status: lo.fulfillment_status || 'preparing',
+              payment_method: lo.payment_method || 'صرف يدوي / مباشر',
+              shipping_amount: Number(lo.shipping_amount || 0),
+              total_amount: Number(lo.total_amount || 0),
+              currency: 'EGP'
+            }]).select().single();
+
+            if (!ordErr && ordData) {
+              stats.orders++;
+              if (Array.isArray(lo.lines) && lo.lines.length > 0) {
+                const linesPayload = lo.lines
+                  .filter(l => l.variant_id)
+                  .map(l => ({
+                    order_id: ordData.id,
+                    variant_id: l.variant_id,
+                    label_snapshot: l.label_snapshot || 'منتج',
+                    qty: Math.max(1, Number(l.qty || 1)),
+                    unit_price: Number(l.unit_price || 0),
+                    line_total: Number(l.line_total || (Number(l.qty || 1) * Number(l.unit_price || 0)))
+                  }));
+                if (linesPayload.length > 0) {
+                  try { await sb.from('order_lines').insert(linesPayload); } catch (_) {}
+                }
+              }
+              if (orderOps[lo.id]) {
+                orderOps[ordData.id] = orderOps[lo.id];
+                delete orderOps[lo.id];
+              }
+            } else {
+              remainingOrds.push(lo);
+            }
+          }
+          localStorage.setItem('enza_local_orders', JSON.stringify(remainingOrds));
+          localStorage.setItem('enza_order_ops', JSON.stringify(orderOps));
+        } catch (_) {}
+
+        // 4. Push variant overrides (stock qty, barcode, price, archive)
+        try {
+          const vOv = JSON.parse(localStorage.getItem('enza_variant_overrides_v1') || '{}');
+          const remainingV = {};
+          for (const [vid, patch] of Object.entries(vOv)) {
+            const cleanPatch = {};
+            if (patch.available_qty !== undefined) cleanPatch.available_qty = Number(patch.available_qty);
+            if (patch.sale_price !== undefined) cleanPatch.sale_price = Number(patch.sale_price);
+            if (patch.barcode !== undefined) cleanPatch.barcode = patch.barcode;
+            if (patch.is_published !== undefined) cleanPatch.is_published = Boolean(patch.is_published);
+            if (Object.keys(cleanPatch).length > 0) {
+              const { error } = await sb.from('product_variants').update(cleanPatch).eq('id', vid);
+              if (!error) stats.variants++;
+              else remainingV[vid] = patch;
+            }
+          }
+          localStorage.setItem('enza_variant_overrides_v1', JSON.stringify(remainingV));
+        } catch (_) {}
+
+        // 5. Merge & push cloud ledger (expenses, custody movements, orderOps)
+        stats.ledger = await this.pushNow();
+        return stats;
       }
     }
   };

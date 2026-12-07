@@ -2351,7 +2351,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.6') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.7') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -2439,7 +2439,13 @@ let focusBeforeModal = null, toastTimer = null;
 function render(resetScroll=true) {
   renderHeader();
   renderNav();
-  $('#screen').innerHTML = '<div class="screen-in">' + (renderers[state.screen] ? renderers[state.screen]() : renderHome()) + '</div>';
+  const authBanner = (isLive() && !state.user && state.screen !== 'login')
+    ? '<button type="button" data-screen="login" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;margin-bottom:12px;border-radius:14px;background:#fff0f1;border:1.5px solid #f2b4ba;color:#a8202c;text-align:right">' +
+        '<div><b style="font-size:12px;display:block">⚠️ المزامنة بين الموبايل واللابتوب متوقفة</b><small style="font-size:10.5px;color:#8e2a33">اضغط هنا لتسجيل الدخول بحساب الشركة عشان كل تعديلاتك تظهر على اللابتوب والموبايل فوراً</small></div>' +
+        '<span style="background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:6px 11px;border-radius:9px;white-space:nowrap">دخول</span>' +
+      '</button>'
+    : '';
+  $('#screen').innerHTML = '<div class="screen-in">' + authBanner + (renderers[state.screen] ? renderers[state.screen]() : renderHome()) + '</div>';
   if (resetScroll) $('#screen').scrollTop = 0;
 
   if (state.screen === 'scanner') {
@@ -3182,6 +3188,9 @@ async function fetchLiveData() {
   render(false);
 
   try {
+    if (window.EnzaDB?.cloudSync) {
+      try { await window.EnzaDB.cloudSync.pullAndMerge(); } catch (_) {}
+    }
     const [prods, ords, custs] = await Promise.all([
       window.EnzaDB.products.list(),
       window.EnzaDB.orders.list(),
@@ -3655,6 +3664,7 @@ document.addEventListener('click', async e => {
           const list = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]');
           const filtered = list.filter(x => String(x.id) !== String(movId));
           localStorage.setItem('enza_custodian_movements', JSON.stringify(filtered));
+          if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
         } catch(e) {}
         closeModal();
         render(false);
@@ -4592,6 +4602,7 @@ document.addEventListener('submit', async e => {
           const hist = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]');
           hist.unshift(mov);
           localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
         } catch(e) {}
       });
 
@@ -4666,6 +4677,7 @@ document.addEventListener('submit', async e => {
         created_at: new Date().toISOString()
       });
       localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
     }
 
     closeModal();
@@ -4720,6 +4732,7 @@ document.addEventListener('submit', async e => {
         created_at: new Date().toISOString()
       });
       localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
 
       closeModal();
       if (isLive()) await fetchLiveData();
@@ -4897,6 +4910,7 @@ document.addEventListener('submit', async e => {
       customer_name: (c.display_name || c.name || 'عميل')
     });
     localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
 
     closeModal();
     toast('تم خصم ' + money(amountPaid) + ' ج.م من المديونية السابقة (المتبقي: ' + money(newOpeningDebt) + ' ج.م)');
@@ -4943,6 +4957,7 @@ document.addEventListener('submit', async e => {
       customer_name: (o.customer?.display_name || o.customer?.name || 'عميل')
     });
     localStorage.setItem('enza_custodian_movements', JSON.stringify(hist));
+if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
 
     closeModal();
     toast('تم تسجيل سداد مديونية العميل (' + money(amountPaid) + ' ج.م — ' + sourceMethod + ') بنجاح!');
@@ -5195,7 +5210,15 @@ document.addEventListener('submit', async e => {
         const { user, profile } = await window.EnzaDB.auth.signIn(email, password);
         state.user = profile;
         navigate('home');
-        toast('تم تسجيل الدخول بنجاح • أهلاً ' + profile.display_name);
+        toast('تم تسجيل الدخول • جارٍ مزامنة بياناتك مع السحابة...');
+        if (window.EnzaDB?.cloudSync) {
+          try {
+            const mig = await window.EnzaDB.cloudSync.migrateLocalToCloud();
+            if ((mig.customers + mig.orders + mig.variants) > 0) {
+              toast('تمت مزامنة بياناتك المحلية مع السحابة بنجاح (' + (mig.customers + mig.orders) + ' سجل)!');
+            }
+          } catch (_) {}
+        }
         await fetchLiveData();
       } catch (err) {
         console.error('[Enza] Login failed:', err);
@@ -5308,8 +5331,22 @@ async function initApp() {
     }
 
     if (state.mode === 'live') {
+      if (state.user && window.EnzaDB?.cloudSync) {
+        try { await window.EnzaDB.cloudSync.migrateLocalToCloud(); } catch (_) {}
+      }
       await fetchLiveData();
     }
+
+    // Auto-refresh from Supabase whenever user switches back to the app (throttled to 15s)
+    let lastAutoRefresh = Date.now();
+    const triggerAutoRefresh = () => {
+      if (document.hidden || !isLive() || state.loading || state.modal) return;
+      if (Date.now() - lastAutoRefresh < 15000) return;
+      lastAutoRefresh = Date.now();
+      fetchLiveData();
+    };
+    document.addEventListener('visibilitychange', triggerAutoRefresh);
+    window.addEventListener('focus', triggerAutoRefresh);
   }
 }
 
