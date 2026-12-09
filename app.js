@@ -57,7 +57,8 @@ const icons = {
   shield: '<path d="m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6z"/><path d="m8 12 3 3 5-6"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
   logout: '<path d="M9 21H4V3h5M13 7l5 5-5 5M8 12h13"/>',
-  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+  note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>'
 };
 const icon = n => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (icons[n] || icons.box) + '</svg>';
 
@@ -375,7 +376,8 @@ function renderHeader() {
     customer: ['ملف العميل', 'كل تعاملاتك في مكان واحد'],
     login: ['تسجيل الدخول', 'بيانات الشركة للمصرح لهم فقط'],
     custody: ['العهدة والخزينة', 'إضافة وصرف العهدة النقدية اليوم بيومه'],
-    expenses: ['العهدة والخزينة', 'إضافة وصرف العهدة النقدية اليوم بيومه']
+    expenses: ['العهدة والخزينة', 'إضافة وصرف العهدة النقدية اليوم بيومه'],
+    notes: ['المفكرة اليومية', 'سجّل شغلك وملاحظاتك عشان ما تنساش']
   };
 
   if (state.screen === 'login') {
@@ -418,7 +420,8 @@ function renderNav() {
     ['orders', 'orders', 'الطلبات'],
     ['scanner', 'scan', 'مسح'],
     ['inventory', 'box', 'المخزن'],
-    ['customers', 'users', 'العملاء']
+    ['customers', 'users', 'العملاء'],
+    ['notes', 'note', 'المفكرة']
   ].map(([s, i, l]) =>
     '<button data-screen="' + s + '" class="' + (s === active ? 'active ' : '') + (s === 'scanner' ? 'scan-nav' : '') + '" ' + (s === active ? 'aria-current="page"' : '') + '>' +
       (s === 'scanner' ? '<span>' + icon(i) + '</span>' : icon(i)) + l +
@@ -494,12 +497,20 @@ function renderHome() {
         icon('wallet') + ' دخول العهدة ' + icon('left') +
       '</div>' +
     '</div>' +
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0">' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 8px">' +
       '<button type="button" class="primary-btn" style="padding:14px 10px;font-size:13px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:6px" data-action="open-disburse-wizard">' +
         icon('scan') + ' صرف بضاعة لعميل' +
       '</button>' +
       '<button type="button" class="secondary-btn" style="background:#fff;border:1.5px solid var(--ink);color:var(--ink);padding:14px 10px;font-size:13px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700" data-action="open-quick-add-stock">' +
         icon('plus') + ' إضافة بضاعة للمخزن' +
+      '</button>' +
+    '</div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px">' +
+      '<button type="button" class="secondary-btn" style="background:#fff;border:1.5px solid #df2635;color:#df2635;padding:11px 10px;font-size:12px;border-radius:13px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;min-height:42px" data-action="open-available-catalog">' +
+        icon('receipt') + ' كتالوج المتاح PDF' +
+      '</button>' +
+      '<button type="button" class="secondary-btn" style="background:#fff8eb;border:1.5px solid #e6c68a;color:#8c5c14;padding:11px 10px;font-size:12px;border-radius:13px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;min-height:42px" data-screen="notes">' +
+        icon('note') + ' المفكرة' + (getPendingNotesCount() > 0 ? ' <span style="background:#df2635;color:#fff;font-size:10px;padding:1px 6px;border-radius:99px">' + getPendingNotesCount() + '</span>' : '') +
       '</button>' +
     '</div>' +
     '<section class="hero">' +
@@ -633,9 +644,17 @@ function productResults() {
 
 function renderInventory() {
   return (state.loadError ? renderConnError() : '') +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">' +
+      '<button type="button" class="primary-btn" style="padding:10px;font-size:12px;min-height:42px;border-radius:12px" data-action="open-available-catalog">' +
+        icon('receipt') + ' كتالوج المتاح PDF' +
+      '</button>' +
+      '<button type="button" class="secondary-btn" style="background:#fff;border:1.5px solid var(--ink);color:var(--ink);padding:10px;font-size:12px;min-height:42px;border-radius:12px;font-weight:700" data-action="open-new-product-modal">' +
+        icon('plus') + ' منتج جديد (مثل PVA)' +
+      '</button>' +
+    '</div>' +
     search('ابحث عن منتج، لون، أو SKU') +
     '<div class="filters" aria-label="تصفية المنتجات">' +
-      [['all','الكل'],['esun','eSUN'],['bambu','Bambu Lab'],['resin','Resin'],['low','مخزون منخفض']].map(([k,l]) =>
+      [['all','الكل'],['esun','eSUN'],['bambu','Bambu Lab'],['resin','Resin'],['other','أخرى'],['low','مخزون منخفض']].map(([k,l]) =>
         '<button data-product-filter="' + k + '" class="' + (state.productFilter === k ? 'active' : '') + '" aria-pressed="' + (state.productFilter === k) + '">' + l + '</button>'
       ).join('') +
     '</div>' +
@@ -2351,7 +2370,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.7') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.8') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -2410,6 +2429,472 @@ function renderLogin() {
   '</div>';
 }
 
+// ----------------------------------------------------------------------------
+// 11. DAILY NOTEPAD (المفكرة اليومية — متزامنة سحابياً بين الموبايل واللابتوب)
+// ----------------------------------------------------------------------------
+function getNotes() {
+  try {
+    const arr = JSON.parse(localStorage.getItem('enza_notes_v1') || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) { return []; }
+}
+
+function saveNotes(list) {
+  try { localStorage.setItem('enza_notes_v1', JSON.stringify(list)); } catch (_) {}
+  if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
+}
+
+function getPendingNotesCount() {
+  return getNotes().filter(n => !n.done).length;
+}
+
+function renderNotes() {
+  const all = getNotes();
+  const active = all.filter(n => !n.done);
+  const done = all.filter(n => n.done);
+
+  const renderItem = (n) => {
+    const dt = n.created_at ? new Date(n.created_at).toLocaleString('ar-EG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    return '<div style="display:flex;align-items:flex-start;gap:10px;background:' + (n.done ? '#f7f6f3' : (n.pinned ? '#fffaf0' : '#fff')) + ';border:1px solid ' + (n.pinned && !n.done ? '#ebd5ab' : 'var(--line)') + ';border-radius:15px;padding:12px 13px;margin-bottom:9px">' +
+      '<button type="button" data-action="toggle-note" data-id="' + esc(n.id) + '" aria-label="تم" style="width:26px;height:26px;border-radius:8px;border:2px solid ' + (n.done ? 'var(--green)' : '#c7c5be') + ';background:' + (n.done ? 'var(--green)' : '#fff') + ';color:#fff;display:grid;place-items:center;flex-shrink:0;margin-top:2px">' +
+        (n.done ? icon('check') : '') +
+      '</button>' +
+      '<div style="flex:1;min-width:0;text-align:right">' +
+        '<div style="font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;' + (n.done ? 'text-decoration:line-through;color:var(--muted)' : 'color:var(--ink);font-weight:500') + '">' +
+          (n.pinned && !n.done ? '<span style="color:#b26a00;font-weight:700;margin-left:5px">★ مهم</span>' : '') +
+          esc(n.text) +
+        '</div>' +
+        '<div style="font-size:10px;color:var(--muted);margin-top:5px">' + esc(dt) + '</div>' +
+      '</div>' +
+      '<button type="button" data-action="delete-note" data-id="' + esc(n.id) + '" aria-label="حذف الملاحظة" style="width:32px;height:32px;border-radius:9px;background:#fff4f5;color:var(--red);display:grid;place-items:center;flex-shrink:0">' +
+        icon('trash') +
+      '</button>' +
+    '</div>';
+  };
+
+  return '<section class="panel" style="margin-top:0">' +
+    '<div class="panel-title"><span>إضافة ملاحظة أو مهمة جديدة</span><span class="badge" style="background:#fff4de;color:#8c5c14">' + active.length + ' مفتوحة</span></div>' +
+    '<form id="add-note-form">' +
+      '<textarea id="new-note-text" class="field" rows="3" placeholder="اكتب أي حاجة مش عايز تنساها... مثال: بكرة شحن 3 بكر PLA+ أسود لأحمد طارق" required style="min-height:84px;resize:vertical"></textarea>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px">' +
+        '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#8c5c14;font-weight:600;cursor:pointer">' +
+          '<input type="checkbox" id="new-note-pinned" style="width:17px;height:17px;accent-color:#df2635"> ★ تعليم كمهم' +
+        '</label>' +
+        '<button type="submit" class="primary-btn" style="width:auto;min-height:42px;padding:8px 18px;font-size:12px">' + icon('plus') + ' حفظ في المفكرة</button>' +
+      '</div>' +
+    '</form>' +
+  '</section>' +
+  '<div class="section-heading"><h2>الملاحظات والمهام الحالية <span class="count">' + active.length + '</span></h2></div>' +
+  (active.length > 0 ? active.map(renderItem).join('') : empty('المفكرة فاضية حالياً', 'اكتب أي ملاحظة أو شغل لبكرة فوق وهتتزامن تلقائياً بين الموبايل واللابتوب.')) +
+  (done.length > 0 ?
+    '<div class="section-heading"><h2>تم إنجازها <span class="count">' + done.length + '</span></h2>' +
+      '<button type="button" class="text-btn" data-action="clear-done-notes">مسح المكتمل</button>' +
+    '</div>' +
+    done.map(renderItem).join('') : '');
+}
+
+// ----------------------------------------------------------------------------
+// 12. AVAILABLE COLORS CATALOG PDF (تقرير الألوان المتاحة للعملاء بدون كميات)
+// ----------------------------------------------------------------------------
+function extractFamilyAndColor(p) {
+  const rawName = String(p.name || '').trim();
+  const parenInName = rawName.match(/\(([^)]+)\)/);
+  const noParen = rawName.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  let family = noParen;
+  let colorLabel = (p.color_name || p.color || '').trim();
+
+  if (/\bfilament\b/i.test(noParen)) {
+    const parts = noParen.split(/\bfilament\b/i);
+    family = (parts[0].trim() + ' Filament').trim();
+    const trailing = parts.slice(1).join(' ').trim();
+    if (!colorLabel && trailing) colorLabel = trailing;
+    else if (trailing && !colorLabel.toLowerCase().includes(trailing.toLowerCase())) {
+      colorLabel = trailing;
+    }
+  } else if (/\bresin\b/i.test(noParen)) {
+    const m = noParen.match(/^(.*?\bresin)\b(.*)$/i);
+    if (m) {
+      family = m[1].trim();
+      const trailing = m[2].trim();
+      if (!colorLabel && trailing) colorLabel = trailing;
+    }
+  }
+  if (parenInName && parenInName[1] && (!colorLabel || colorLabel === 'قياسي')) {
+    colorLabel = parenInName[1].trim();
+  }
+  if (!colorLabel) colorLabel = 'قياسي';
+  return { family: family || rawName, colorLabel };
+}
+
+function buildAvailableCatalogGroups(filterCat = 'all') {
+  const prods = getProducts().filter(p => {
+    const qty = Number(p.available_qty !== undefined ? p.available_qty : (p.stock || 0));
+    const published = p.is_published !== false;
+    if (!published || qty <= 0) return false;
+    if (filterCat !== 'all' && p.category !== filterCat) return false;
+    return true;
+  });
+
+  const groupsMap = new Map();
+  prods.forEach(p => {
+    const { family, colorLabel } = extractFamilyAndColor(p);
+    const key = family.toLowerCase();
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, {
+        family,
+        brand: p.brand || 'eSUN',
+        price: Number(p.sale_price !== undefined ? p.sale_price : (p.price || 0)),
+        unit: p.type === 'bottle' ? 'عبوة' : 'بكرة',
+        colors: []
+      });
+    }
+    const g = groupsMap.get(key);
+    if (!g.colors.some(c => c.label.toLowerCase() === colorLabel.toLowerCase())) {
+      g.colors.push({
+        label: colorLabel,
+        hex: p.color_hex || p.swatch || '#777980'
+      });
+    }
+  });
+
+  return Array.from(groupsMap.values()).sort((a, b) => b.colors.length - a.colors.length || a.family.localeCompare(b.family));
+}
+
+function buildAvailableCatalogWhatsAppText(filterCat = 'all') {
+  const groups = buildAvailableCatalogGroups(filterCat);
+  if (!groups.length) return 'لا توجد منتجات متاحة حالياً.';
+  const lines = [
+    '✨ *الألوان والخامات المتاحة الآن — ENZA 3D Printing* ✨',
+    '📅 ' + formatArabicToday(),
+    ''
+  ];
+  groups.forEach(g => {
+    const priceStr = g.price > 0 ? ' (' + money(g.price) + ' ج.م)' : '';
+    lines.push('🔹 *' + g.family + '*' + priceStr + ':');
+    lines.push('   ' + g.colors.map(c => c.label).join(' • '));
+    lines.push('');
+  });
+  lines.push('📞 للطلب والتواصل واتساب: 01208640240');
+  lines.push('🌐 الموقع: https://enza-trade-co.odoo.com');
+  return lines.join('\n');
+}
+
+function openAvailableCatalogModal(filterCat = 'all') {
+  state.catalogFilter = filterCat;
+  const groups = buildAvailableCatalogGroups(filterCat);
+  const totalColors = groups.reduce((s, g) => s + g.colors.length, 0);
+
+  const cats = [
+    ['all', 'الكل'],
+    ['esun', 'eSUN Filament'],
+    ['resin', 'Resin'],
+    ['bambu', 'Bambu Lab'],
+    ['other', 'منتجات أخرى']
+  ];
+
+  const previewHtml = groups.length ? groups.map(g =>
+    '<div style="background:#fff;border:1px solid #e7e4dc;border-radius:13px;padding:11px 12px;margin-bottom:9px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;border-bottom:1px solid #f1efeb;padding-bottom:6px">' +
+        '<b style="font-size:13px;color:#25262b;direction:ltr;text-align:right">' + esc(g.family) + '</b>' +
+        (g.price > 0 ? '<span style="font-size:11px;font-weight:700;color:#df2635;background:#fff0f1;padding:2px 8px;border-radius:7px">' + money(g.price) + ' ج.م</span>' : '') +
+      '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+        g.colors.map(c =>
+          '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;background:#f7f6f3;border:1px solid #e7e4dc;border-radius:8px;padding:4px 8px;color:#25262b">' +
+            '<span style="width:10px;height:10px;border-radius:50%;background:' + esc(c.hex) + ';border:1px solid rgba(0,0,0,.22);flex-shrink:0"></span>' +
+            esc(c.label) +
+          '</span>'
+        ).join('') +
+      '</div>' +
+    '</div>'
+  ).join('') : '<p class="meta" style="text-align:center;padding:20px 0">لا توجد منتجات متاحة في هذا القسم حالياً.</p>';
+
+  openModal('كتالوج الألوان المتاحة (للعملاء)',
+    '<p class="sheet-description">يعرض الخامات والألوان المتوفرة حالياً فقط <b>بدون إظهار أعداد البكر في المخزن</b> — جاهز للإرسال للعميل كـ PDF أو نص واتساب.</p>' +
+    '<div class="filters" style="padding:10px 0 12px">' +
+      cats.map(([k, l]) =>
+        '<button type="button" data-action="catalog-filter" data-cat="' + k + '" class="' + (filterCat === k ? 'active' : '') + '">' + l + '</button>'
+      ).join('') +
+    '</div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);margin-bottom:8px">' +
+      '<span><b>' + groups.length + '</b> خامة · <b>' + totalColors + '</b> لون متاح</span>' +
+      '<span style="color:var(--green);font-weight:700">✓ بدون كميات المخزن</span>' +
+    '</div>' +
+    '<div style="max-height:42vh;overflow-y:auto;padding-left:2px;margin-bottom:14px">' + previewHtml + '</div>' +
+    '<div style="display:grid;grid-template-columns:1fr;gap:8px">' +
+      '<button type="button" class="primary-btn" id="export-catalog-pdf-btn" data-action="export-available-catalog-pdf">' +
+        icon('receipt') + ' تصدير PDF فاخر وإرسال واتساب' +
+      '</button>' +
+      '<button type="button" class="secondary-btn whatsapp" data-action="copy-available-catalog-text">' +
+        icon('copy') + ' نسخ القائمة كنص جاهز للواتساب' +
+      '</button>' +
+    '</div>'
+  );
+}
+
+async function renderAvailableCatalogToPngDataUrl(filterCat = 'all') {
+  const groups = buildAvailableCatalogGroups(filterCat);
+  const loadImg = (src) => new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+
+  const [logoImg, qrWeb, qrFb, qrWa] = await Promise.all([
+    loadImg('assets/enza-logo.png'),
+    loadImg('assets/qr-website.png'),
+    loadImg('assets/qr-facebook.png'),
+    loadImg('assets/qr-whatsapp.png')
+  ]);
+
+  const W = 1240;
+  const pad = 44;
+  const cardW = W - pad * 2;
+
+  // Measure layout height first
+  const measCanvas = document.createElement('canvas');
+  const mctx = measCanvas.getContext('2d');
+  mctx.font = '600 20px "Noto Sans Arabic", Tahoma, sans-serif';
+
+  const groupLayouts = groups.map(g => {
+    const pills = [];
+    let rowX = 0;
+    let rowIdx = 0;
+    const maxRowW = cardW - 44;
+    g.colors.forEach(c => {
+      const tw = mctx.measureText(c.label).width;
+      const pw = Math.min(maxRowW, tw + 56);
+      if (rowX > 0 && rowX + pw > maxRowW) {
+        rowIdx++;
+        rowX = 0;
+      }
+      pills.push({ ...c, w: pw, x: rowX, row: rowIdx });
+      rowX += pw + 12;
+    });
+    const rowsCount = rowIdx + 1;
+    const h = 76 + rowsCount * 48 + 18;
+    return { ...g, pills, h };
+  });
+
+  const headerH = 210;
+  const bodyH = groupLayouts.reduce((s, g) => s + g.h + 18, 24);
+  const footerH = 290;
+  const H = Math.max(1100, headerH + bodyH + footerH);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Background
+  ctx.fillStyle = '#f7f6f3';
+  ctx.fillRect(0, 0, W, H);
+
+  // Dark luxury header
+  const grad = ctx.createLinearGradient(0, 0, W, headerH);
+  grad.addColorStop(0, '#1c1d22');
+  grad.addColorStop(1, '#2b2d35');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, headerH);
+
+  // Red accent bar
+  ctx.fillStyle = '#df2635';
+  ctx.fillRect(0, headerH - 8, W, 8);
+
+  // Logo on right (RTL)
+  if (logoImg) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(W - pad - 120, 38, 120, 120, 22);
+    ctx.fill();
+    ctx.drawImage(logoImg, W - pad - 110, 48, 100, 100);
+  }
+
+  // Header titles (RTL)
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 40px "Noto Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('الألوان والخامات المتاحة الآن', W - pad - 144, 92);
+  ctx.fillStyle = '#d4d6dc';
+  ctx.font = '600 23px "DM Sans", "Noto Sans Arabic", sans-serif';
+  ctx.fillText('ENZA 3D PRINTING  •  كتالوج التوافر اللحظي', W - pad - 144, 134);
+
+  // Date badge on left
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#df2635';
+  ctx.beginPath();
+  ctx.roundRect(pad, 52, 310, 48, 12);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 21px "Noto Sans Arabic", Tahoma, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(formatArabicToday(), pad + 155, 83);
+
+  ctx.fillStyle = '#c8cad2';
+  ctx.font = '600 20px "Noto Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('للطلب واتساب: 01208640240', pad + 155, 136);
+
+  // Draw grouped families
+  let y = headerH + 24;
+  groupLayouts.forEach(g => {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#e4e1d8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pad, y, cardW, g.h, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    // Family title (right) & Price pill (left)
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#25262b';
+    ctx.font = '800 27px "DM Sans", "Noto Sans Arabic", sans-serif';
+    ctx.fillText(g.family, W - pad - 24, y + 44);
+
+    if (g.price > 0) {
+      ctx.fillStyle = '#fff0f1';
+      ctx.beginPath();
+      ctx.roundRect(pad + 20, y + 16, 170, 38, 10);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#df2635';
+      ctx.font = '800 22px "DM Sans", "Noto Sans Arabic", sans-serif';
+      ctx.fillText(money(g.price) + ' ج.م', pad + 105, y + 43);
+    }
+
+    // Divider
+    ctx.strokeStyle = '#f0eee8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(pad + 20, y + 62);
+    ctx.lineTo(W - pad - 20, y + 62);
+    ctx.stroke();
+
+    // Color pills (RTL from right to left)
+    g.pills.forEach(pill => {
+      const px = W - pad - 22 - pill.x - pill.w;
+      const py = y + 76 + pill.row * 48;
+      ctx.fillStyle = '#f7f6f3';
+      ctx.strokeStyle = '#e5e2d9';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pill.w, 38, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Color swatch circle
+      ctx.fillStyle = pill.hex || '#777980';
+      ctx.beginPath();
+      ctx.arc(px + pill.w - 20, py + 19, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Color text
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#25262b';
+      ctx.font = '600 20px "Noto Sans Arabic", Tahoma, sans-serif';
+      ctx.fillText(pill.label, px + pill.w - 36, py + 26);
+    });
+
+    y += g.h + 18;
+  });
+
+  // Footer with 3 QR codes
+  const fy = H - footerH + 16;
+  const qrCards = [
+    { img: qrWeb, label: 'الموقع الإلكتروني', color: '#df2635' },
+    { img: qrFb, label: 'فيسبوك Enza', color: '#1877f2' },
+    { img: qrWa, label: 'واتساب 01208640240', color: '#157a40' }
+  ];
+  const qW = (cardW - 32) / 3;
+  qrCards.forEach((qc, i) => {
+    const qx = pad + i * (qW + 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#e5e2d9';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(qx, fy, qW, 185, 16);
+    ctx.fill();
+    ctx.stroke();
+    if (qc.img) ctx.drawImage(qc.img, qx + (qW - 110) / 2, fy + 16, 110, 110);
+    ctx.fillStyle = qc.color;
+    ctx.beginPath();
+    ctx.roundRect(qx + 32, fy + 138, qW - 64, 34, 9);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = '700 18px "Noto Sans Arabic", Tahoma, sans-serif';
+    ctx.fillText(qc.label, qx + qW / 2, fy + 161);
+  });
+
+  // Bottom dark bar
+  ctx.fillStyle = '#25262b';
+  ctx.fillRect(0, H - 64, W, 64);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.font = '700 22px "Noto Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('ENZA 3D Printing  •  للطلب السريع واتساب: 01208640240  •  enza-trade-co.odoo.com', W / 2, H - 24);
+
+  return canvas.toDataURL('image/png');
+}
+
+// ----------------------------------------------------------------------------
+// 13. MANUAL NEW PRODUCT MODAL (إضافة منتجات أخرى يدوياً مثل PVA)
+// ----------------------------------------------------------------------------
+function openNewProductModal() {
+  openModal('إضافة منتج جديد للمخزن',
+    '<p class="sheet-description">أضف أي خامة أو منتج إضافي (مثل <b>PVA</b> أو إكسسوارات أو خامات خاصة) لتتمكن من إضافته وصرفه يدوياً.</p>' +
+    '<form id="new-product-form">' +
+      '<label class="field-label" for="np-name">اسم المنتج *</label>' +
+      '<input type="text" id="np-name" class="field" placeholder="مثال: PVA Filament (Natural)" required>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+        '<div>' +
+          '<label class="field-label" for="np-cat">الفئة *</label>' +
+          '<select id="np-cat" class="field" style="direction:rtl">' +
+            '<option value="other">منتجات أخرى (PVA وغيرها)</option>' +
+            '<option value="esun">eSUN Filament</option>' +
+            '<option value="resin">Resin (ريزن)</option>' +
+            '<option value="bambu">Bambu Lab</option>' +
+          '</select>' +
+        '</div>' +
+        '<div>' +
+          '<label class="field-label" for="np-brand">الماركة</label>' +
+          '<input type="text" id="np-brand" class="field" value="eSUN" placeholder="eSUN / أخرى">' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 90px;gap:8px">' +
+        '<div>' +
+          '<label class="field-label" for="np-color">اسم اللون *</label>' +
+          '<input type="text" id="np-color" class="field" placeholder="مثال: شفاف (Natural)" required>' +
+        '</div>' +
+        '<div>' +
+          '<label class="field-label" for="np-hex">اللون</label>' +
+          '<input type="color" id="np-hex" class="field" value="#e8e2d0" style="padding:4px;height:46px">' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+        '<div>' +
+          '<label class="field-label" for="np-price">السعر (ج.م) *</label>' +
+          '<input type="number" id="np-price" class="field ltr" min="0" step="any" placeholder="1200" required>' +
+        '</div>' +
+        '<div>' +
+          '<label class="field-label" for="np-qty">الكمية الحالية *</label>' +
+          '<input type="number" id="np-qty" class="field ltr" min="0" step="1" value="5" required>' +
+        '</div>' +
+      '</div>' +
+      '<label class="field-label" for="np-barcode">الباركود (اختياري)</label>' +
+      '<input type="text" id="np-barcode" class="field ltr" placeholder="اتركه فارغاً لو بدون باركود">' +
+      '<div class="inline-error" id="np-error"></div>' +
+      '<button type="submit" class="primary-btn" id="np-submit" style="margin-top:16px">' + icon('check') + ' حفظ وإضافة للمخزن</button>' +
+    '</form>'
+  );
+}
+
 const renderers = {
   home: renderHome,
   orders: renderOrders,
@@ -2422,6 +2907,7 @@ const renderers = {
   custody: renderCustody,
   expenses: renderExpenses,
   activity: renderActivity,
+  notes: renderNotes,
   login: renderLogin
 };
 
@@ -3416,6 +3902,95 @@ document.addEventListener('click', async e => {
     case 'open-quick-add-stock':
       openQuickAddStockModal();
       break;
+
+    case 'open-available-catalog':
+      openAvailableCatalogModal('all');
+      break;
+
+    case 'catalog-filter':
+      openAvailableCatalogModal(b.dataset.cat || 'all');
+      break;
+
+    case 'export-available-catalog-pdf': {
+      const btnEl = $('#export-catalog-pdf-btn');
+      const cat = state.catalogFilter || 'all';
+      try {
+        if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'جارٍ تجهيز ملف PDF...'; }
+        const dataUrl = await renderAvailableCatalogToPngDataUrl(cat);
+        const dateTag = new Date().toISOString().slice(0, 10);
+        if (window.EnzaShare && typeof window.EnzaShare.sharePdf === 'function') {
+          window.EnzaShare.sharePdf(dataUrl, 'ENZA-Available-Colors-' + dateTag + '.pdf', 'الألوان والخامات المتاحة الآن — ENZA 3D Printing');
+          toast('تم إنشاء كتالوج المتاح PDF بنجاح!');
+        } else {
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = 'ENZA-Available-Colors-' + dateTag + '.png';
+          a.click();
+          toast('تم تحميل صورة كتالوج المتاح!');
+        }
+      } catch (err) {
+        toast('تعذر إنشاء ملف PDF: ' + (err.message || ''));
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = icon('receipt') + ' تصدير PDF فاخر وإرسال واتساب'; }
+      }
+      break;
+    }
+
+    case 'copy-available-catalog-text': {
+      const txt = buildAvailableCatalogWhatsAppText(state.catalogFilter || 'all');
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('تم نسخ قائمة الألوان المتاحة — الصقها في واتساب مباشرة!');
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        toast('تم نسخ قائمة الألوان المتاحة للواتساب!');
+      }
+      break;
+    }
+
+    case 'open-new-product-modal':
+      openNewProductModal();
+      break;
+
+    case 'toggle-note': {
+      const nid = b.dataset.id;
+      const list = getNotes().map(n => String(n.id) === String(nid) ? { ...n, done: !n.done, updated_at: new Date().toISOString() } : n);
+      saveNotes(list);
+      render(false);
+      break;
+    }
+
+    case 'delete-note': {
+      const nid = b.dataset.id;
+      const list = getNotes().filter(n => String(n.id) !== String(nid));
+      try {
+        const del = JSON.parse(localStorage.getItem('enza_deleted_notes_v1') || '[]');
+        if (!del.includes(String(nid))) { del.push(String(nid)); localStorage.setItem('enza_deleted_notes_v1', JSON.stringify(del)); }
+      } catch (_) {}
+      saveNotes(list);
+      toast('تم حذف الملاحظة');
+      render(false);
+      break;
+    }
+
+    case 'clear-done-notes': {
+      const cur = getNotes();
+      const doneIds = cur.filter(n => n.done).map(n => String(n.id));
+      try {
+        const del = JSON.parse(localStorage.getItem('enza_deleted_notes_v1') || '[]');
+        doneIds.forEach(id => { if (!del.includes(id)) del.push(id); });
+        localStorage.setItem('enza_deleted_notes_v1', JSON.stringify(del));
+      } catch (_) {}
+      saveNotes(cur.filter(n => !n.done));
+      toast('تم مسح الملاحظات المكتملة');
+      render(false);
+      break;
+    }
 
     case 'open-new-customer-modal':
       openNewCustomerModal();
@@ -5195,6 +5770,83 @@ if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
   }
 
   // 3. Login Form Submission
+  if (e.target.id === 'add-note-form') {
+    const text = ($('#new-note-text')?.value || '').trim();
+    const pinned = Boolean($('#new-note-pinned')?.checked);
+    if (!text) return;
+    const list = getNotes();
+    list.unshift({
+      id: 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      text,
+      pinned,
+      done: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    });
+    saveNotes(list);
+    toast('تم حفظ الملاحظة في المفكرة ومزامنتها!');
+    render(false);
+    return;
+  }
+
+  if (e.target.id === 'new-product-form') {
+    const name = ($('#np-name')?.value || '').trim();
+    const category = $('#np-cat')?.value || 'other';
+    const brand = ($('#np-brand')?.value || 'أخرى').trim();
+    const colorName = ($('#np-color')?.value || 'قياسي').trim();
+    const colorHex = $('#np-hex')?.value || '#8a8d93';
+    const salePrice = Number($('#np-price')?.value || 0);
+    const availableQty = parseInt($('#np-qty')?.value || '0', 10) || 0;
+    const barcode = ($('#np-barcode')?.value || '').trim();
+    const errBox = $('#np-error');
+    const btn = $('#np-submit');
+
+    if (!name) {
+      if (errBox) errBox.textContent = 'يرجى إدخال اسم المنتج.';
+      return;
+    }
+
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ...'; }
+      if (isLive() && window.EnzaDB?.products?.create) {
+        const created = await window.EnzaDB.products.create({
+          name,
+          brand,
+          category,
+          colorName,
+          colorHex,
+          salePrice,
+          availableQty,
+          barcode,
+          type: category === 'resin' ? 'bottle' : 'spool'
+        });
+        state.liveProducts.unshift(created);
+      } else {
+        demoProducts.unshift({
+          id: 'prod_' + Date.now(),
+          name, brand, category,
+          color_name: colorName, color: colorName,
+          color_hex: colorHex, swatch: colorHex,
+          sale_price: salePrice, price: salePrice,
+          available_qty: availableQty, stock: availableQty,
+          minimum_qty: 3, min: 3,
+          barcode: barcode || null,
+          sku: 'MAN-' + Math.floor(100000 + Math.random() * 900000),
+          type: category === 'resin' ? 'bottle' : 'spool',
+          is_published: true
+        });
+      }
+      closeModal();
+      state.productFilter = 'all';
+      toast('تم إضافة المنتج «' + name + '» للمخزن بنجاح!');
+      render(false);
+    } catch (err) {
+      if (errBox) errBox.textContent = 'تعذر حفظ المنتج: ' + (err.message || '');
+      if (btn) { btn.disabled = false; btn.innerHTML = icon('check') + ' حفظ وإضافة للمخزن'; }
+    }
+    return;
+  }
+
   if (e.target.id === 'login-form') {
     const email = $('#login-email').value.trim();
     const password = $('#login-password').value;

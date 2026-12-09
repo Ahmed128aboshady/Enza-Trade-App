@@ -197,6 +197,15 @@
           return ov ? Object.assign({}, p, ov) : p;
         });
 
+        try {
+          const localProds = JSON.parse(localStorage.getItem('enza_local_products') || '[]');
+          localProds.forEach(lp => {
+            if (!results.some(r => String(r.id) === String(lp.id))) {
+              results.unshift(lp);
+            }
+          });
+        } catch (_) {}
+
         if (lowStock || category === 'low') {
           results = results.filter(p => p.available_qty <= p.minimum_qty);
         }
@@ -213,6 +222,52 @@
         }
 
         return results;
+      },
+
+      async create({ name, brand = 'eSUN', category = 'other', colorName = 'قياسي', colorHex = '#8a8d93', salePrice = 0, availableQty = 0, barcode = '', type = 'spool', weight = '١ كجم' }) {
+        const sb = getClient();
+        const sku = 'MAN-' + Math.floor(100000 + Math.random() * 900000);
+        const payload = {
+          name: String(name || '').trim(),
+          brand: String(brand || 'أخرى').trim(),
+          category: String(category || 'other').trim(),
+          color_name: String(colorName || 'قياسي').trim(),
+          color_hex: String(colorHex || '#8a8d93').trim(),
+          sku,
+          barcode: barcode ? String(barcode).trim() : null,
+          unit: type === 'bottle' ? 'عبوة' : 'بكرة',
+          weight: weight || '١ كجم',
+          sale_price: Math.max(0, Number(salePrice || 0)),
+          currency: 'EGP',
+          available_qty: Math.max(0, parseInt(availableQty, 10) || 0),
+          minimum_qty: 3,
+          location: 'M-01',
+          type: type === 'bottle' ? 'bottle' : 'spool',
+          is_published: true
+        };
+
+        if (sb) {
+          try {
+            const { data, error } = await sb
+              .from('product_variants')
+              .insert([payload])
+              .select()
+              .single();
+            if (!error && data) return data;
+          } catch (_) {}
+        }
+
+        const localProd = {
+          id: 'prod_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+          ...payload,
+          created_at: new Date().toISOString()
+        };
+        try {
+          const list = JSON.parse(localStorage.getItem('enza_local_products') || '[]');
+          list.unshift(localProd);
+          localStorage.setItem('enza_local_products', JSON.stringify(list));
+        } catch (_) {}
+        return localProd;
       },
 
       async getById(id) {
@@ -1074,6 +1129,27 @@
           const mergedMov = this._mergeById(localMov, cloud.movements || []);
           localStorage.setItem('enza_custodian_movements', JSON.stringify(mergedMov));
 
+          if (Array.isArray(cloud.notes)) {
+            const localNotes = JSON.parse(localStorage.getItem('enza_notes_v1') || '[]');
+            const deletedNoteIds = new Set(Array.isArray(cloud.deletedNotes) ? cloud.deletedNotes.map(String) : []);
+            try {
+              const localDel = JSON.parse(localStorage.getItem('enza_deleted_notes_v1') || '[]');
+              localDel.forEach(id => deletedNoteIds.add(String(id)));
+              localStorage.setItem('enza_deleted_notes_v1', JSON.stringify([...deletedNoteIds]));
+            } catch (_) {}
+            const noteMap = new Map();
+            cloud.notes.forEach(n => { if (n && n.id && !deletedNoteIds.has(String(n.id))) noteMap.set(String(n.id), n); });
+            localNotes.forEach(n => {
+              if (!n || !n.id || deletedNoteIds.has(String(n.id))) return;
+              const existing = noteMap.get(String(n.id));
+              if (!existing || new Date(n.updated_at || n.created_at || 0) > new Date(existing.updated_at || existing.created_at || 0)) {
+                noteMap.set(String(n.id), n);
+              }
+            });
+            const mergedNotes = Array.from(noteMap.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+            localStorage.setItem('enza_notes_v1', JSON.stringify(mergedNotes));
+          }
+
           const localOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
           const mergedOps = { ...(cloud.orderOps || {}), ...localOps };
           // Prefer cloud payment values when cloud has newer payment info
@@ -1111,6 +1187,8 @@
 
           const expenses = JSON.parse(localStorage.getItem('enza_expenses') || '[]').slice(0, 400);
           const movements = JSON.parse(localStorage.getItem('enza_custodian_movements') || '[]').slice(0, 500);
+          const notes = JSON.parse(localStorage.getItem('enza_notes_v1') || '[]').slice(0, 300);
+          const deletedNotes = JSON.parse(localStorage.getItem('enza_deleted_notes_v1') || '[]').slice(-300);
           const rawOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
           const orderOps = {};
           for (const [k, v] of Object.entries(rawOps)) {
@@ -1126,6 +1204,8 @@
           const payloadStr = JSON.stringify({
             expenses,
             movements,
+            notes,
+            deletedNotes,
             orderOps,
             updatedAt: new Date().toISOString()
           });
