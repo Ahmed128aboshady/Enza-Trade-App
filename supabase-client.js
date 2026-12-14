@@ -270,6 +270,20 @@
         return localProd;
       },
 
+      async delete(id) {
+        const sb = getClient();
+        if (sb && !String(id).startsWith('prod_')) {
+          try {
+            await sb.from('product_variants').delete().eq('id', id);
+          } catch (_) {}
+        }
+        try {
+          const list = JSON.parse(localStorage.getItem('enza_local_products') || '[]');
+          localStorage.setItem('enza_local_products', JSON.stringify(list.filter(p => String(p.id) !== String(id))));
+        } catch (_) {}
+        return true;
+      },
+
       async getById(id) {
         const sb = getClient();
         if (!sb) throw new Error('Supabase not configured');
@@ -1103,7 +1117,7 @@
         try {
           const { data, error } = await sb
             .from('customers')
-            .select('id, address, updated_at')
+            .select('id, address')
             .eq('phone_e164', this.LEDGER_KEY)
             .limit(1);
           if (!error && Array.isArray(data) && data.length > 0) return data[0];

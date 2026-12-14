@@ -683,17 +683,21 @@ function renderProduct() {
       '<div class="stock-meter ' + (stock <= min ? 'low' : '') + '"><span style="width:' + Math.min(100, (stock / targetStock) * 100) + '%"></span></div>' +
       '<div class="info-row"><span>تنبيه عند الوصول إلى</span><b>' + min + ' قطع</b></div>' +
       '<div class="info-row"><span>الموقع في المخزن</span><b class="ltr">' + esc(p.location || 'A-01') + '</b></div>' +
-      '<div class="info-row"><span>الحالة على Odoo والموقع</span><b>' + (p.is_published !== false ? '<span style="color:var(--green)">نشط ومنشور على المتجر</span>' : '<span style="color:var(--red)">مؤرشف / مخفي من المتجر</span>') + '</b></div>' +
+      (p.external_id ?
+        '<div class="info-row"><span>الحالة على Odoo والموقع</span><b>' + (p.is_published !== false ? '<span style="color:var(--green)">نشط ومنشور على المتجر</span>' : '<span style="color:var(--red)">مؤرشف / مخفي من المتجر</span>') + '</b></div>' :
+        '<div class="info-row"><span>المصدر</span><b><span style="color:var(--blue)">منتج يدوي بالتطبيق فقط (غير مرفوع على الموقع)</span></b></div>') +
     '</section>' +
     '<div class="button-row">' +
       '<button class="primary-btn" data-action="open-disburse-from-product">' + icon('plus') + 'صرف مباشر لعميل</button>' +
-      '<button class="secondary-btn" data-action="edit-product-modal">' + icon('sliders') + 'تعديل في Odoo والباركود</button>' +
+      '<button class="secondary-btn" data-action="edit-product-modal">' + icon('sliders') + (p.external_id ? 'تعديل في Odoo والباركود' : 'تعديل السعر والباركود') + '</button>' +
     '</div>' +
     '<div class="button-row" style="margin-top:8px">' +
       '<button class="secondary-btn" data-action="stock-modal">' + icon('box') + 'حركة مخزون (توريد/صرف)</button>' +
-      (p.is_published !== false ?
-        '<button class="secondary-btn" data-action="toggle-odoo-archive" data-archive="1" style="color:var(--red);border-color:#fcd9dc;background:#fff7f7">' + icon('trash') + 'أرشفة على Odoo</button>' :
-        '<button class="secondary-btn" data-action="toggle-odoo-archive" data-archive="0" style="color:var(--green);border-color:#c6ebd4;background:var(--green-bg)">' + icon('check') + 'إلغاء الأرشفة (تفعيل)</button>') +
+      (p.external_id ?
+        (p.is_published !== false ?
+          '<button class="secondary-btn" data-action="toggle-odoo-archive" data-archive="1" style="color:var(--red);border-color:#fcd9dc;background:#fff7f7">' + icon('trash') + 'أرشفة على Odoo</button>' :
+          '<button class="secondary-btn" data-action="toggle-odoo-archive" data-archive="0" style="color:var(--green);border-color:#c6ebd4;background:var(--green-bg)">' + icon('check') + 'إلغاء الأرشفة (تفعيل)</button>') :
+        '<button class="secondary-btn" data-action="delete-manual-product" data-id="' + esc(p.id) + '" style="color:var(--red);border-color:#fcd9dc;background:#fff7f7">' + icon('trash') + 'حذف المنتج نهائياً</button>') +
     '</div>' +
     '<section class="panel">' +
       '<div class="panel-title">بيانات المنتج</div>' +
@@ -2370,7 +2374,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.8') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.6.9') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -2501,28 +2505,32 @@ function extractFamilyAndColor(p) {
   const parenInName = rawName.match(/\(([^)]+)\)/);
   const noParen = rawName.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
   let family = noParen;
-  let colorLabel = (p.color_name || p.color || '').trim();
+  let specificColor = parenInName && parenInName[1] ? parenInName[1].trim() : '';
+  const fieldColor = (p.color_name || p.color || '').trim();
 
   if (/\bfilament\b/i.test(noParen)) {
     const parts = noParen.split(/\bfilament\b/i);
     family = (parts[0].trim() + ' Filament').trim();
     const trailing = parts.slice(1).join(' ').trim();
-    if (!colorLabel && trailing) colorLabel = trailing;
-    else if (trailing && !colorLabel.toLowerCase().includes(trailing.toLowerCase())) {
-      colorLabel = trailing;
-    }
+    if (!specificColor && trailing) specificColor = trailing;
   } else if (/\bresin\b/i.test(noParen)) {
     const m = noParen.match(/^(.*?\bresin)\b(.*)$/i);
     if (m) {
       family = m[1].trim();
       const trailing = m[2].trim();
-      if (!colorLabel && trailing) colorLabel = trailing;
+      if (!specificColor && trailing) specificColor = trailing;
     }
   }
-  if (parenInName && parenInName[1] && (!colorLabel || colorLabel === 'قياسي')) {
-    colorLabel = parenInName[1].trim();
+
+  // Prefer specific color from product name (e.g. Brick Red, Soft Blue, Haze Blue) over generic color_name (Red, Blue)
+  let colorLabel = specificColor || fieldColor || 'قياسي';
+  if (specificColor && fieldColor) {
+    const fieldParen = fieldColor.match(/\(([^)]+)\)/);
+    const fieldEn = (fieldParen ? fieldParen[1] : fieldColor).trim().toLowerCase();
+    if (fieldEn === specificColor.toLowerCase()) {
+      colorLabel = fieldColor; // Keep Arabic + English when they match exactly
+    }
   }
-  if (!colorLabel) colorLabel = 'قياسي';
   return { family: family || rawName, colorLabel };
 }
 
@@ -3956,6 +3964,26 @@ document.addEventListener('click', async e => {
     case 'open-new-product-modal':
       openNewProductModal();
       break;
+
+    case 'delete-manual-product': {
+      const pid = b.dataset.id || state.selectedProduct;
+      const p = pBy(pid);
+      if (!p) break;
+      if (!confirm('هل أنت متأكد من حذف المنتج «' + (p.name || '') + '» نهائياً من التطبيق؟')) break;
+      try {
+        if (isLive() && window.EnzaDB?.products?.delete) {
+          await window.EnzaDB.products.delete(p.id);
+        }
+        state.liveProducts = state.liveProducts.filter(x => String(x.id) !== String(p.id));
+        const dIdx = demoProducts.findIndex(x => String(x.id) === String(p.id));
+        if (dIdx >= 0) demoProducts.splice(dIdx, 1);
+        toast('تم حذف المنتج «' + (p.name || '') + '» نهائياً');
+        navigate('inventory');
+      } catch (err) {
+        toast('تعذر حذف المنتج: ' + (err.message || ''));
+      }
+      break;
+    }
 
     case 'toggle-note': {
       const nid = b.dataset.id;
