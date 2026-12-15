@@ -160,29 +160,64 @@ async function checkForUpdates(manual = false) {
       title: `تحديث جديد متاح (v${latestTag})`,
       message: `يتوفر إصدار جديد v${latestTag} (إصدارك الحالي v${currentVer}).\nهل تريد تحميله وتثبيته الآن؟`,
       detail: rel.body ? String(rel.body).slice(0, 600) : undefined,
-      buttons: ['تحديث الآن', 'لاحقاً'],
+      buttons: ['تحديث الآن', 'تحميل من المتصفح', 'لاحقاً'],
       defaultId: 0,
-      cancelId: 1,
+      cancelId: 2,
     });
 
+    if (choice.response === 1) {
+      shell.openExternal(exeAsset.browser_download_url);
+      return;
+    }
     if (choice.response !== 0) return;
 
-    mainWindow.setTitle(`ENZA 3D Printing — جاري تحميل التحديث v${latestTag}...`);
-    mainWindow.setProgressBar(0.2);
+    mainWindow.setTitle(`ENZA 3D Printing — جاري تحميل التحديث v${latestTag} (0%)...`);
+    mainWindow.setProgressBar(0.05);
 
     const dlResp = await net.fetch(exeAsset.browser_download_url, {
       headers: { 'User-Agent': 'Enza-Desktop-Updater' },
     });
     if (!dlResp.ok) throw new Error(`Download HTTP ${dlResp.status}`);
-    const arrayBuf = await dlResp.arrayBuffer();
+
+    const totalBytes = Number(dlResp.headers.get('content-length') || exeAsset.size || 0);
     const outPath = path.join(os.tmpdir(), `Enza-Setup-v${latestTag}.exe`);
-    fs.writeFileSync(outPath, Buffer.from(arrayBuf));
+    const fileStream = fs.createWriteStream(outPath);
+    const reader = dlResp.body.getReader();
+    let received = 0;
+    let lastUiUpdate = 0;
 
-    mainWindow.setProgressBar(-1);
-    mainWindow.setTitle('ENZA 3D Printing');
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      fileStream.write(Buffer.from(value));
+      received += value.length;
+      const now = Date.now();
+      if (mainWindow && !mainWindow.isDestroyed() && (now - lastUiUpdate > 300 || received === totalBytes)) {
+        lastUiUpdate = now;
+        const pct = totalBytes > 0 ? Math.min(1, received / totalBytes) : 0.5;
+        const pctInt = Math.round(pct * 100);
+        const mbDone = (received / (1024 * 1024)).toFixed(1);
+        const mbTotal = totalBytes > 0 ? (totalBytes / (1024 * 1024)).toFixed(1) : '?';
+        mainWindow.setProgressBar(pct);
+        mainWindow.setTitle(`ENZA 3D Printing — جاري تحميل التحديث v${latestTag} (${pctInt}% • ${mbDone}/${mbTotal} MB)`);
+      }
+    }
+    await new Promise((resolve, reject) => {
+      fileStream.end();
+      fileStream.on('finish', resolve);
+      fileStream.on('error', reject);
+    });
 
-    spawn(outPath, [], { detached: true, stdio: 'ignore' }).unref();
-    app.quit();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setProgressBar(-1);
+      mainWindow.setTitle('ENZA 3D Printing — جاري فتح المثبت...');
+    }
+
+    const openErr = await shell.openPath(outPath);
+    if (openErr) {
+      spawn(outPath, [], { detached: true, stdio: 'ignore' }).unref();
+    }
+    setTimeout(() => app.quit(), 900);
   } catch (err) {
     if (mainWindow) {
       mainWindow.setProgressBar(-1);
