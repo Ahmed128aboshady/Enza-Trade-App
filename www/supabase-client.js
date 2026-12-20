@@ -1251,7 +1251,7 @@
 
       push() {
         clearTimeout(this._pushTimer);
-        this._pushTimer = setTimeout(() => { this.pushNow(); }, 400);
+        this.pushNow();
       },
 
       async migrateLocalToCloud() {
