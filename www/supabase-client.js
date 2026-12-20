@@ -489,7 +489,7 @@
         }
 
         const { data, error } = await q;
-        let results = (!error && data) ? data : [];
+        let results = (!error && data) ? data.map(o => o.customer ? { ...o, customer: EnzaDB.customers._unpack(o.customer) } : o) : [];
 
         try {
           const localOrds = JSON.parse(localStorage.getItem('enza_local_orders') || '[]');
@@ -564,9 +564,9 @@
             .single();
 
           if (error) {
-            // Column 42703 missing: update only status and save ops in localStorage
-            if (error.code === '42703' && status) {
-              await sb.from('orders').update({ fulfillment_status: status }).eq('id', orderId);
+            // PostgREST returns PGRST204 (or 42703) when optional ops columns don't exist — always persist fulfillment_status!
+            if (status) {
+              try { await sb.from('orders').update({ fulfillment_status: status }).eq('id', orderId); } catch (_) {}
             }
             try {
               const localStore = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
@@ -579,6 +579,7 @@
               };
               localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
             } catch (e) {}
+            try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
             return { id: orderId, fulfillment_status: status };
           }
           return data;
