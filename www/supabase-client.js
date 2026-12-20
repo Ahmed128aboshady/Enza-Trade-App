@@ -274,6 +274,8 @@
         const sb = getClient();
         if (sb && !String(id).startsWith('prod_')) {
           try {
+            await sb.from('stock_movements').delete().eq('variant_id', id);
+            await sb.from('order_lines').delete().eq('variant_id', id);
             await sb.from('product_variants').delete().eq('id', id);
           } catch (_) {}
         }

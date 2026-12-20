@@ -1482,8 +1482,8 @@ function buildOrderInvoiceData(orderOrId) {
     grandTotal,
     paid: Number(ops.paid || 0),
     remaining: Number(ops.remaining || 0),
-    previousDebt: Math.max(0, (cust ? getCustomerTotalDebt(cust.id) : 0) - Number(ops.remaining || 0)),
-    totalOwed: Number(ops.remaining || 0) + Math.max(0, (cust ? getCustomerTotalDebt(cust.id) : 0) - Number(ops.remaining || 0))
+    previousDebt: Math.max(0, (c && c.id ? getCustomerTotalDebt(c.id) : 0) - Number(ops.remaining || 0)),
+    totalOwed: Number(ops.remaining || 0) + Math.max(0, (c && c.id ? getCustomerTotalDebt(c.id) : 0) - Number(ops.remaining || 0))
   };
 }
 
@@ -2408,7 +2408,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.1') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.2') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
