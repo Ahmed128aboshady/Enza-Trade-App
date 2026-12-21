@@ -468,7 +468,14 @@ function renderHome() {
     return stock <= min;
   });
 
-  const totalValue = ords.reduce((s, o) => s + total(o), 0);
+  const nowDate = new Date();
+  const todayOrders = ords.filter(o => {
+    const raw = o.placed_at || o.created_at;
+    if (!raw) return false;
+    const d = new Date(raw);
+    return !isNaN(d.getTime()) && d.getFullYear() === nowDate.getFullYear() && d.getMonth() === nowDate.getMonth() && d.getDate() === nowDate.getDate();
+  });
+  const totalValue = todayOrders.reduce((s, o) => s + total(o), 0);
   const totalStock = prods.reduce((s, p) => s + (p.available_qty !== undefined ? p.available_qty : p.stock), 0);
   const userName = state.user?.display_name || 'أحمد';
 
@@ -517,7 +524,7 @@ function renderHome() {
       '<div class="hero-top"><span>قيمة طلبات اليوم</span>' + icon('wallet') + '</div>' +
       '<div class="value"><small>جنيه مصري</small><span>' + money(totalValue) + '</span></div>' +
       '<div class="hero-bottom">' +
-        '<span><b>' + ords.length + ' طلبات</b> ' + (isLive() ? 'مسجلة بالقاعدة' : 'من متجرك اليوم') + '</span>' +
+        '<span><b>' + todayOrders.length + ' طلبات اليوم</b> • إجمالي الكل: ' + ords.length + '</span>' +
         '<button class="link-light" data-screen="orders">كل الطلبات ' + icon('left') + '</button>' +
       '</div>' +
     '</section>' +
@@ -2408,7 +2415,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.2') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.3') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
