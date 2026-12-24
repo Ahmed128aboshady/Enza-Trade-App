@@ -764,8 +764,9 @@ function renderOrder() {
   }
 
   const shipping = Number(o.shipping_amount ?? o.shipping ?? 0);
+  const discount = Number(ops.discount_amount ?? o.discount_amount ?? 0);
   const ordTotal = total(o);
-  const prodTotal = ordTotal - shipping;
+  const prodTotal = Math.max(0, ordTotal - shipping + discount);
 
   return '<div class="order-detail-head">' +
     badge(status) +
@@ -795,7 +796,8 @@ function renderOrder() {
   '</section>' +
   '<section class="panel">' +
     '<div class="info-row"><span>قيمة المنتجات</span>' + currency(prodTotal) + '</div>' +
-    '<div class="info-row"><span>الشحن</span><b>' + currency(shipping) + ' <button type="button" class="secondary-btn" style="display:inline-flex;width:auto;padding:2px 8px;font-size:10px;margin-right:6px" data-action="open-edit-shipping" data-id="' + o.id + '">' + icon('sliders') + ' تعديل الشحن</button></b></div>' +
+    '<div class="info-row"><span>الشحن (+)</span><b>' + currency(shipping) + ' <button type="button" class="secondary-btn" style="display:inline-flex;width:auto;padding:2px 8px;font-size:10px;margin-right:6px" data-action="open-edit-shipping" data-id="' + o.id + '">' + icon('sliders') + ' تعديل الشحن</button></b></div>' +
+    '<div class="info-row"><span>الخصم (-)</span><b style="color:var(--green)">' + (discount > 0 ? ('- ' + currency(discount)) : currency(0)) + ' <button type="button" class="secondary-btn" style="display:inline-flex;width:auto;padding:2px 8px;font-size:10px;margin-right:6px" data-action="open-edit-discount" data-id="' + o.id + '">' + icon('sliders') + ' تعديل الخصم</button></b></div>' +
     '<div class="info-row"><span>طريقة الدفع</span><b>' + esc(o.payment_method || 'الدفع عند الاستلام') + '</b></div>' +
     '<div class="info-row total-row"><b>الإجمالي</b>' + currency(ordTotal) + '</div>' +
   '</section>' +
@@ -1414,8 +1416,9 @@ function buildOrderInvoiceData(orderOrId) {
   const ops = getOrderOps(o);
   const ref = o.display_number || ('#EN-' + o.id);
   const shipping = Number(o.shipping_amount ?? o.shipping ?? 0);
+  const discount = Number(ops.discount_amount ?? o.discount_amount ?? 0);
   const grandTotal = total(o);
-  const subtotal = Math.max(0, grandTotal - shipping);
+  const subtotal = Math.max(0, grandTotal - shipping + discount);
   const rows = [];
   const allProds = getProducts();
 
@@ -1486,6 +1489,7 @@ function buildOrderInvoiceData(orderOrId) {
     rows,
     subtotal,
     shipping,
+    discount,
     grandTotal,
     paid: Number(ops.paid || 0),
     remaining: Number(ops.remaining || 0),
@@ -1555,7 +1559,8 @@ function openBrandedInvoiceModal(orderOrId) {
         '</table>' +
         '<div class="inv-totals">' +
           '<div class="inv-total-row"><span>قيمة المنتجات</span><b class="ltr">' + money(inv.subtotal) + ' ج.م</b></div>' +
-          '<div class="inv-total-row"><span>مصاريف الشحن والتوصيل</span><b class="ltr">' + money(inv.shipping) + ' ج.م</b></div>' +
+          '<div class="inv-total-row"><span>مصاريف الشحن والتوصيل (+)</span><b class="ltr">' + money(inv.shipping) + ' ج.م</b></div>' +
+          (inv.discount > 0 ? '<div class="inv-total-row"><span style="color:var(--green)">الخصم (-)</span><b style="color:var(--green)" class="ltr">- ' + money(inv.discount) + ' ج.م</b></div>' : '') +
           '<div class="inv-total-row grand"><span>الإجمالي النهائي</span><span class="ltr">' + money(inv.grandTotal) + ' ج.م</span></div>' +
           '<div class="inv-total-row" style="margin-top:6px"><span>المبلغ المدفوع</span><b style="color:var(--green)" class="ltr">' + money(inv.paid) + ' ج.م</b></div>' +
           '<div class="inv-total-row"><span>المتبقي من هذا الطلب</span><b style="color:' + (inv.remaining > 0 ? 'var(--red)' : 'var(--green)') + '" class="ltr">' + money(inv.remaining) + ' ج.م</b></div>' +
@@ -1954,7 +1959,9 @@ async function renderInvoiceToPngDataUrl(inv) {
   // Totals & Payment Breakdown Box
   y += 28;
   const hasPrevDebt = Number(inv.previousDebt || 0) > 0;
-  const totH = hasPrevDebt ? 344 : 266;
+  const hasDisc = Number(inv.discount || 0) > 0;
+  const discOff = hasDisc ? 40 : 0;
+  const totH = (hasPrevDebt ? 344 : 266) + discOff;
   ctx.fillStyle = 'rgba(247, 246, 243, 0.94)';
   ctx.beginPath();
   ctx.roundRect ? ctx.roundRect(innerX, y, innerW, totH, 20) : ctx.rect(innerX, y, innerW, totH);
@@ -1974,23 +1981,26 @@ async function renderInvoiceToPngDataUrl(inv) {
   };
 
   drawTotalRow('قيمة المنتجات', money(inv.subtotal) + ' ج.م', 44);
-  drawTotalRow('مصاريف الشحن والتوصيل', money(inv.shipping) + ' ج.م', 88);
+  drawTotalRow('مصاريف الشحن والتوصيل (+)', money(inv.shipping) + ' ج.م', 88);
+  if (hasDisc) {
+    drawTotalRow('الخصم (-)', '- ' + money(inv.discount) + ' ج.م', 128, '#157a40', false);
+  }
 
   // Highlighted Grand Total Strip
   ctx.fillStyle = 'rgba(223, 38, 53, 0.08)';
   ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(innerX + 16, y + 108, innerW - 32, 62, 12) : ctx.rect(innerX + 16, y + 108, innerW - 32, 62);
+  ctx.roundRect ? ctx.roundRect(innerX + 16, y + 108 + discOff, innerW - 32, 62, 12) : ctx.rect(innerX + 16, y + 108 + discOff, innerW - 32, 62);
   ctx.fill();
   ctx.strokeStyle = '#df2635';
   ctx.lineWidth = 2;
   ctx.stroke();
-  drawTotalRow('الإجمالي النهائي', money(inv.grandTotal) + ' ج.م', 150, '#df2635', true);
+  drawTotalRow('الإجمالي النهائي', money(inv.grandTotal) + ' ج.م', 150 + discOff, '#df2635', true);
 
-  drawTotalRow('المبلغ المدفوع', money(inv.paid) + ' ج.م', 206, '#157a40', false);
-  drawTotalRow(hasPrevDebt ? 'المتبقي من هذا الطلب' : 'المتبقي على العميل', money(inv.remaining) + ' ج.م', 246, inv.remaining > 0 ? '#df2635' : '#157a40', false);
+  drawTotalRow('المبلغ المدفوع', money(inv.paid) + ' ج.م', 206 + discOff, '#157a40', false);
+  drawTotalRow(hasPrevDebt ? 'المتبقي من هذا الطلب' : 'المتبقي على العميل', money(inv.remaining) + ' ج.م', 246 + discOff, inv.remaining > 0 ? '#df2635' : '#157a40', false);
   if (hasPrevDebt) {
-    drawTotalRow('مديونية سابقة على العميل', money(inv.previousDebt) + ' ج.م', 288, '#8c5c14', false);
-    drawTotalRow('إجمالي المستحق الكلي على العميل', money(inv.totalOwed) + ' ج.م', 328, '#df2635', false);
+    drawTotalRow('مديونية سابقة على العميل', money(inv.previousDebt) + ' ج.م', 288 + discOff, '#8c5c14', false);
+    drawTotalRow('إجمالي المستحق الكلي على العميل', money(inv.totalOwed) + ' ج.م', 328 + discOff, '#df2635', false);
   }
 
   // 3 QR Codes Strip (Website, Facebook, WhatsApp)
@@ -2415,7 +2425,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.3') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.4') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -3288,6 +3298,24 @@ function openSettleDebtModal(orderId) {
 }
 
 // RECORD 10: EDIT SHIPPING MODAL (تعديل مصاريف الشحن يدوياً)
+function openEditDiscountModal(orderId) {
+  const o = oBy(orderId);
+  if (!o) return;
+  const ops = getOrderOps(o);
+  const curDiscount = Number(ops.discount_amount ?? o.discount_amount ?? 0);
+  openModal('تعديل الخصم على الطلب',
+    '<p class="sheet-description">' + (o.display_number || ('#EN-' + o.id)) + ' · يُطرح الخصم من إجمالي الطلب</p>' +
+    '<form id="edit-discount-form" data-id="' + o.id + '">' +
+      '<label class="field-label" for="edit-discount-val">قيمة الخصم بالجنيه المصري (ج.م) *</label>' +
+      '<input type="number" id="edit-discount-val" class="field ltr" min="0" step="any" value="' + curDiscount + '" required>' +
+      '<div class="inline-error" id="edit-discount-error"></div>' +
+      '<button type="submit" class="primary-btn" style="background:var(--green);margin-top:14px">' +
+        icon('check') + ' حفظ الخصم وتحديث الإجمالي' +
+      '</button>' +
+    '</form>'
+  );
+}
+
 function openEditShippingModal(orderId) {
   const o = oBy(orderId);
   if (!o) return;
@@ -3457,7 +3485,9 @@ function getDisburseTotal() {
   const prods = getDisburseProductsTotal();
   const shipInp = $('#disb-shipping-input');
   const ship = shipInp ? (Number(shipInp.value) || 0) : (Number(state.disburseShipping) || 0);
-  return prods + ship;
+  const discInp = $('#disb-discount-input');
+  const disc = discInp ? (Number(discInp.value) || 0) : (Number(state.disburseDiscount) || 0);
+  return Math.max(0, prods + ship - disc);
 }
 
 function syncDisburseItemsFromDOM() {
@@ -3470,6 +3500,10 @@ function syncDisburseItemsFromDOM() {
   const shipInput = $('#disb-shipping-input');
   if (shipInput) {
     state.disburseShipping = Number(shipInput.value) || 0;
+  }
+  const discInput = $('#disb-discount-input');
+  if (discInput) {
+    state.disburseDiscount = Math.max(0, Number(discInput.value) || 0);
   }
   const paidInput = $('#disb-paid-input');
   if (paidInput && paidInput.dataset.touched === 'true') {
@@ -3492,7 +3526,11 @@ function recalculateDisbursementTotals(paidManuallyChanged = false) {
   const ship = shipInput ? (Number(shipInput.value) || 0) : (Number(state.disburseShipping) || 0);
   state.disburseShipping = ship;
 
-  const grandTotal = prodTotal + ship;
+  const discInput = $('#disb-discount-input');
+  const disc = discInput ? Math.max(0, Number(discInput.value) || 0) : Math.max(0, Number(state.disburseDiscount) || 0);
+  state.disburseDiscount = disc;
+
+  const grandTotal = Math.max(0, prodTotal + ship - disc);
 
   const totEl = $('#disb-total-display');
   if (totEl) totEl.textContent = money(grandTotal) + ' ج.م';
@@ -3634,12 +3672,18 @@ function renderDisbursementModal() {
       '<button type="button" class="add-item-btn" data-action="disb-add-item">' +
         icon('plus') + ' إضافة منتج آخر للطلب' +
       '</button>' +
-      '<div style="background:#f8f9fa;border:1px solid #e9ecef;border-radius:12px;padding:12px;margin:12px 0">' +
-        '<label class="field-label" for="disb-shipping-input" style="margin-top:0">مصاريف الشحن والتوصيل يدوي (ج.م) [اختياري]</label>' +
-        '<input type="number" id="disb-shipping-input" class="field ltr" min="0" step="any" value="' + (state.disburseShipping || 0) + '" placeholder="0">' +
+      '<div style="background:#f8f9fa;border:1px solid #e9ecef;border-radius:12px;padding:12px;margin:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+        '<div>' +
+          '<label class="field-label" for="disb-shipping-input" style="margin-top:0">الشحن (+) ج.م</label>' +
+          '<input type="number" id="disb-shipping-input" class="field ltr" min="0" step="any" value="' + (state.disburseShipping || 0) + '" placeholder="0">' +
+        '</div>' +
+        '<div>' +
+          '<label class="field-label" for="disb-discount-input" style="margin-top:0;color:var(--green)">خصم (-) ج.م</label>' +
+          '<input type="number" id="disb-discount-input" class="field ltr" min="0" step="any" value="' + (state.disburseDiscount || 0) + '" placeholder="0">' +
+        '</div>' +
       '</div>' +
       '<div class="price-highlight-box">' +
-        '<div class="calc-row"><span>إجمالي المطلوب (المنتجات + الشحن):</span><strong id="disb-total-display" style="font-size:16px">' + money(grandTotal) + ' ج.م</strong></div>' +
+        '<div class="calc-row"><span>إجمالي المطلوب (المنتجات + الشحن - الخصم):</span><strong id="disb-total-display" style="font-size:16px">' + money(grandTotal) + ' ج.م</strong></div>' +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">' +
         '<label class="field-label" for="disb-paid-input" style="margin:0">المبلغ المدفوع حالياً [دفع كام] (ج.م) *</label>' +
@@ -3932,6 +3976,12 @@ document.addEventListener('click', async e => {
     case 'open-edit-shipping': {
       const orderId = b.dataset.id;
       openEditShippingModal(orderId);
+      break;
+    }
+
+    case 'open-edit-discount': {
+      const orderId = b.dataset.id;
+      openEditDiscountModal(orderId);
       break;
     }
 
@@ -5637,23 +5687,61 @@ if (window.EnzaDB?.cloudSync) window.EnzaDB.cloudSync.push();
     return;
   }
 
-  // RECORD 10: EDIT SHIPPING FORM SUBMISSION (تعديل مصاريف الشحن يدوياً)
+  // RECORD 10: EDIT SHIPPING FORM SUBMISSION (تعديل مصاريف الشحن يدوياً — يُضاف على الإجمالي)
   if (e.target.id === 'edit-shipping-form') {
     const oId = e.target.dataset.id;
     const o = oBy(oId);
     if (!o) return;
-    const newShipping = Number($('#edit-shipping-val')?.value || 0);
+    const oldShipping = Number(o.shipping_amount ?? o.shipping ?? 0);
+    const oldTotal = total(o);
+    const newShipping = Math.max(0, Number($('#edit-shipping-val')?.value || 0));
+    const newTotal = Math.max(0, oldTotal - oldShipping + newShipping);
+    const ops = getOrderOps(o);
+    const newRemaining = Math.max(0, newTotal - Number(ops.paid || 0));
+
     o.shipping = newShipping;
     o.shipping_amount = newShipping;
+    o.total_amount = newTotal;
+    o.remaining_amount = newRemaining;
 
     if (isLive() && window.EnzaDB?.orders) {
       try {
-        await window.EnzaDB.orders.updateOrderShipping(o.id, newShipping);
+        await window.EnzaDB.orders.updateOrderShipping(o.id, newShipping, newTotal);
+        await window.EnzaDB.orders.recordPayment(o.id, ops.paid, newRemaining, newRemaining === 0 ? 'full' : (ops.paid > 0 ? 'partial' : 'unpaid'));
       } catch (err) {}
     }
 
     closeModal();
-    toast('تم تحديث مصاريف الشحن بنجاح!');
+    toast('تم إضافة الشحن (' + money(newShipping) + ' ج.م) وتحديث الإجمالي إلى ' + money(newTotal) + ' ج.م!');
+    render(false);
+    return;
+  }
+
+  // RECORD 10B: EDIT DISCOUNT FORM SUBMISSION (تعديل الخصم يدوياً — يُطرح من الإجمالي)
+  if (e.target.id === 'edit-discount-form') {
+    const oId = e.target.dataset.id;
+    const o = oBy(oId);
+    if (!o) return;
+    const ops = getOrderOps(o);
+    const oldDiscount = Number(ops.discount_amount ?? o.discount_amount ?? 0);
+    const oldTotal = total(o);
+    const newDiscount = Math.max(0, Number($('#edit-discount-val')?.value || 0));
+    const newTotal = Math.max(0, oldTotal + oldDiscount - newDiscount);
+    const newRemaining = Math.max(0, newTotal - Number(ops.paid || 0));
+
+    o.discount_amount = newDiscount;
+    o.total_amount = newTotal;
+    o.remaining_amount = newRemaining;
+
+    if (isLive() && window.EnzaDB?.orders) {
+      try {
+        await window.EnzaDB.orders.updateOrderDiscount(o.id, newDiscount, newTotal);
+        await window.EnzaDB.orders.recordPayment(o.id, ops.paid, newRemaining, newRemaining === 0 ? 'full' : (ops.paid > 0 ? 'partial' : 'unpaid'));
+      } catch (err) {}
+    }
+
+    closeModal();
+    toast('تم تطبيق الخصم (' + money(newDiscount) + ' ج.م) وتحديث الإجمالي إلى ' + money(newTotal) + ' ج.م!');
     render(false);
     return;
   }

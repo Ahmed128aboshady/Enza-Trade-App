@@ -627,20 +627,39 @@
           try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
       },
 
-      async updateOrderShipping(orderId, shippingAmount) {
+      async updateOrderShipping(orderId, shippingAmount, newTotalAmount = null) {
         const sb = getClient();
         try {
           const localStore = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
           localStore[orderId] = {
             ...(localStore[orderId] || {}),
-            shipping_amount: Number(shippingAmount || 0)
+            shipping_amount: Number(shippingAmount || 0),
+            ...(newTotalAmount !== null ? { total_amount: Number(newTotalAmount) } : {})
           };
           localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
 
           if (sb) {
-            await sb.from('orders').update({
-              shipping_amount: Number(shippingAmount || 0)
-            }).eq('id', orderId);
+            const patch = { shipping_amount: Number(shippingAmount || 0) };
+            if (newTotalAmount !== null) patch.total_amount = Number(newTotalAmount);
+            await sb.from('orders').update(patch).eq('id', orderId);
+          }
+        } catch (e) {}
+        try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
+      },
+
+      async updateOrderDiscount(orderId, discountAmount, newTotalAmount) {
+        const sb = getClient();
+        try {
+          const localStore = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
+          localStore[orderId] = {
+            ...(localStore[orderId] || {}),
+            discount_amount: Math.max(0, Number(discountAmount || 0)),
+            total_amount: Math.max(0, Number(newTotalAmount || 0))
+          };
+          localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
+
+          if (sb) {
+            await sb.from('orders').update({ total_amount: Math.max(0, Number(newTotalAmount || 0)) }).eq('id', orderId);
           }
         } catch (e) {}
         try { if (EnzaDB.cloudSync) EnzaDB.cloudSync.push(); } catch (_) {}
