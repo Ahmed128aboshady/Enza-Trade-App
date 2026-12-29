@@ -1,6 +1,6 @@
 {
   "name": "enza-mobile",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Enza 3D Printing Operations App for Android and Windows Desktop",
   "author": "Enza 3D Printing",
   "main": "electron/main.js",

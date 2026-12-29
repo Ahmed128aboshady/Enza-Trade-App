@@ -1560,7 +1560,7 @@ function openBrandedInvoiceModal(orderOrId) {
         '<div class="inv-totals">' +
           '<div class="inv-total-row"><span>قيمة المنتجات</span><b class="ltr">' + money(inv.subtotal) + ' ج.م</b></div>' +
           '<div class="inv-total-row"><span>مصاريف الشحن والتوصيل (+)</span><b class="ltr">' + money(inv.shipping) + ' ج.م</b></div>' +
-          (inv.discount > 0 ? '<div class="inv-total-row"><span style="color:var(--green)">الخصم (-)</span><b style="color:var(--green)" class="ltr">- ' + money(inv.discount) + ' ج.م</b></div>' : '') +
+          '<div class="inv-total-row"><span' + (inv.discount > 0 ? ' style="color:var(--green)"' : '') + '>الخصم (-)</span><b' + (inv.discount > 0 ? ' style="color:var(--green)"' : '') + ' class="ltr">' + (inv.discount > 0 ? ('- ' + money(inv.discount)) : money(0)) + ' ج.م</b></div>' +
           '<div class="inv-total-row grand"><span>الإجمالي النهائي</span><span class="ltr">' + money(inv.grandTotal) + ' ج.م</span></div>' +
           '<div class="inv-total-row" style="margin-top:6px"><span>المبلغ المدفوع</span><b style="color:var(--green)" class="ltr">' + money(inv.paid) + ' ج.م</b></div>' +
           '<div class="inv-total-row"><span>المتبقي من هذا الطلب</span><b style="color:' + (inv.remaining > 0 ? 'var(--red)' : 'var(--green)') + '" class="ltr">' + money(inv.remaining) + ' ج.م</b></div>' +
@@ -1960,7 +1960,7 @@ async function renderInvoiceToPngDataUrl(inv) {
   y += 28;
   const hasPrevDebt = Number(inv.previousDebt || 0) > 0;
   const hasDisc = Number(inv.discount || 0) > 0;
-  const discOff = hasDisc ? 40 : 0;
+  const discOff = 40;
   const totH = (hasPrevDebt ? 344 : 266) + discOff;
   ctx.fillStyle = 'rgba(247, 246, 243, 0.94)';
   ctx.beginPath();
@@ -1982,9 +1982,7 @@ async function renderInvoiceToPngDataUrl(inv) {
 
   drawTotalRow('قيمة المنتجات', money(inv.subtotal) + ' ج.م', 44);
   drawTotalRow('مصاريف الشحن والتوصيل (+)', money(inv.shipping) + ' ج.م', 88);
-  if (hasDisc) {
-    drawTotalRow('الخصم (-)', '- ' + money(inv.discount) + ' ج.م', 128, '#157a40', false);
-  }
+  drawTotalRow('الخصم (-)', (hasDisc ? ('- ' + money(inv.discount)) : money(0)) + ' ج.م', 128, hasDisc ? '#157a40' : '#25262b', false);
 
   // Highlighted Grand Total Strip
   ctx.fillStyle = 'rgba(223, 38, 53, 0.08)';
@@ -2425,7 +2423,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.4') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.5') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +
@@ -4811,7 +4809,8 @@ document.addEventListener('click', async e => {
         linesTxt + '\n' +
         '----------------\n' +
         'قيمة المنتجات: ' + money(inv.subtotal) + ' ج.م\n' +
-        'الشحن: ' + money(inv.shipping) + ' ج.م\n' +
+        'الشحن (+): ' + money(inv.shipping) + ' ج.م\n' +
+        'الخصم (-): ' + (inv.discount > 0 ? ('- ' + money(inv.discount)) : '0') + ' ج.م\n' +
         'الإجمالي النهائي: ' + money(inv.grandTotal) + ' ج.م\n' +
         'المدفوع: ' + money(inv.paid) + ' ج.م\n' +
         'المتبقي: ' + money(inv.remaining) + ' ج.م';
