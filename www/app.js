@@ -151,8 +151,8 @@ function getOrderOps(o) {
   } catch (e) {}
 
   const ordTotal = total(o);
-  const paid = Number(o.paid_amount ?? ops.paid_amount ?? (o.fulfillment_status === 'delivered' ? ordTotal : 0));
-  const remaining = Number(o.remaining_amount ?? ops.remaining_amount ?? Math.max(0, ordTotal - paid));
+  const paid = Number(ops.paid_amount ?? o.paid_amount ?? (o.fulfillment_status === 'delivered' ? ordTotal : 0));
+  const remaining = Number(ops.remaining_amount ?? o.remaining_amount ?? Math.max(0, ordTotal - paid));
   const waybill = o.waybill_image_url || ops.waybill_image_url || null;
   const paymentProof = o.payment_proof_url || ops.payment_proof_url || null;
 
@@ -2423,7 +2423,7 @@ function renderActivity() {
   '<section class="panel">' +
     '<div class="panel-title">إعدادات النظام والاتصال</div>' +
     '<button class="settings-row" style="width:100%;text-align:right" data-action="check-updates">' +
-      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.5') + ' • التحقق من GitHub Releases</small></span>' +
+      '<span>فحص التحديثات<small>الإصدار الحالي: v' + esc((window.EnzaUpdater && typeof window.EnzaUpdater.getVersion === 'function') ? window.EnzaUpdater.getVersion() : '1.7.6') + ' • التحقق من GitHub Releases</small></span>' +
       icon('sync') +
     '</button>' +
     '<button class="settings-row" style="width:100%;text-align:right;color:var(--red)" data-action="reset-all-orders">' +

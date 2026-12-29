@@ -613,7 +613,8 @@
             ...(localStore[orderId] || {}),
             paid_amount: Number(paidAmount || 0),
             remaining_amount: Number(remainingAmount || 0),
-            payment_status: paymentStatus
+            payment_status: paymentStatus,
+            updated_at: Date.now()
           };
           localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
 
@@ -634,7 +635,8 @@
           localStore[orderId] = {
             ...(localStore[orderId] || {}),
             shipping_amount: Number(shippingAmount || 0),
-            ...(newTotalAmount !== null ? { total_amount: Number(newTotalAmount) } : {})
+            ...(newTotalAmount !== null ? { total_amount: Number(newTotalAmount) } : {}),
+            updated_at: Date.now()
           };
           localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
 
@@ -654,7 +656,8 @@
           localStore[orderId] = {
             ...(localStore[orderId] || {}),
             discount_amount: Math.max(0, Number(discountAmount || 0)),
-            total_amount: Math.max(0, Number(newTotalAmount || 0))
+            total_amount: Math.max(0, Number(newTotalAmount || 0)),
+            updated_at: Date.now()
           };
           localStorage.setItem('enza_order_ops', JSON.stringify(localStore));
 
@@ -1188,19 +1191,29 @@
 
           const localOps = JSON.parse(localStorage.getItem('enza_order_ops') || '{}');
           const mergedOps = { ...(cloud.orderOps || {}), ...localOps };
-          // Prefer cloud payment values when cloud has newer payment info
+          // Merge orderOps by newest updated_at timestamp so fresh local payments/edits are never overwritten by stale cloud state
           if (cloud.orderOps) {
             for (const [oid, cOps] of Object.entries(cloud.orderOps)) {
               const lOps = localOps[oid];
               if (!lOps) {
                 mergedOps[oid] = cOps;
               } else {
-                mergedOps[oid] = {
-                  ...lOps,
-                  ...cOps,
-                  waybill_image_url: cOps.waybill_image_url || lOps.waybill_image_url,
-                  payment_proof_url: cOps.payment_proof_url || lOps.payment_proof_url
-                };
+                const lTs = Number(lOps.updated_at || 0);
+                const cTs = Number(cOps.updated_at || 0);
+                const cloudWins = cTs > lTs;
+                mergedOps[oid] = cloudWins
+                  ? {
+                      ...lOps,
+                      ...cOps,
+                      waybill_image_url: cOps.waybill_image_url || lOps.waybill_image_url,
+                      payment_proof_url: cOps.payment_proof_url || lOps.payment_proof_url
+                    }
+                  : {
+                      ...cOps,
+                      ...lOps,
+                      waybill_image_url: lOps.waybill_image_url || cOps.waybill_image_url,
+                      payment_proof_url: lOps.payment_proof_url || cOps.payment_proof_url
+                    };
               }
             }
           }
